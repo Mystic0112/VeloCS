@@ -153,13 +153,11 @@ fn summarize(blocks: &[Block]) -> String {
     for block in blocks {
         let part = match block.kind {
             BlockKind::Paragraph => block.text.trim(),
-            BlockKind::Heading | BlockKind::ListItem => {
-                block
-                    .text
-                    .trim()
-                    .trim_end_matches([':', ';', ','])
-                    .trim_end()
-            }
+            BlockKind::Heading | BlockKind::ListItem => block
+                .text
+                .trim()
+                .trim_end_matches([':', ';', ','])
+                .trim_end(),
         };
         if part.is_empty() {
             continue;

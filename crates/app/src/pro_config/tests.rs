@@ -289,7 +289,9 @@ fn manual_controls_are_editable_and_only_store_the_edited_field() {
     assert!(gamma.enabled && !gamma.set);
     assert_eq!(gamma.value, 93.);
     video.change(&mut copied, "r_fullscreen_gamma", Some(100.));
-    let shadows = video.row(&copied, "setting.videocfg_shadow_quality").unwrap();
+    let shadows = video
+        .row(&copied, "setting.videocfg_shadow_quality")
+        .unwrap();
     assert!(shadows.enabled && !shadows.set);
 }
 
