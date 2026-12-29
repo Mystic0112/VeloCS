@@ -1,0 +1,232 @@
+import { Theme } from "theme.slint";
+import { Card, Tone, ToneText } from "components.slint";
+
+export enum LoginView {
+    disconnected,
+    waiting,
+    connected,
+    cancelled,
+    timed-out,
+    offline,
+    expired,
+    failed,
+}
+
+export global Login {
+    in property <bool> presented: false;
+    in property <bool> provider-enabled: false;
+    in property <LoginView> view: LoginView.disconnected;
+    in property <string> account-name;
+    in property <bool> busy;
+    in property <duration> refresh-in: 1s;
+
+    callback show-for-account();
+    callback check-session();
+    callback start();
+    callback cancel();
+    callback reopen();
+    callback logout();
+    callback continue-offline();
+}
+
+component LoginButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> primary: false;
+    callback clicked();
+
+    function activate() {
+        if (root.enabled) {
+            root.clicked();
+        }
+    }
+
+    height: 40px;
+    horizontal-stretch: 1;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: focus.has-focus ? (root.primary ? Theme.foreground : Theme.low-contrast)
+        : root.primary ? transparent
+        : Theme.border;
+    background: root.primary
+        ? (root.enabled && touch.has-hover ? Theme.good.darker(0.12) : Theme.good)
+        : (root.enabled && touch.has-hover ? Theme.card-hover : Theme.card);
+    opacity: root.enabled ? 1 : 0.5;
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        root.activate();
+    }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.activate();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.activate();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+
+        Text {
+            text: root.text;
+            font-size: 14px;
+            font-weight: root.primary ? 600 : 500;
+            color: root.primary ? Theme.background : Theme.foreground;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component LoginActions inherits VerticalLayout {
+    spacing: 10px;
+
+    if Login.provider-enabled && Login.view == LoginView.disconnected: LoginButton {
+        text: "Entrar com CS Client";
+        primary: true;
+        enabled: !Login.busy;
+        clicked => { Login.start(); }
+    }
+
+    if Login.provider-enabled && (Login.view == LoginView.cancelled || Login.view == LoginView.timed-out
+        || Login.view == LoginView.offline || Login.view == LoginView.expired || Login.view == LoginView.failed): LoginButton {
+        text: "Tentar de novo";
+        primary: true;
+        enabled: !Login.busy;
+        clicked => { Login.start(); }
+    }
+
+    if Login.view == LoginView.waiting: LoginButton {
+        text: "Abrir de novo";
+        primary: true;
+        clicked => { Login.reopen(); }
+    }
+
+    if Login.view == LoginView.waiting: LoginButton {
+        text: "Cancelar";
+        clicked => { Login.cancel(); }
+    }
+
+    if Login.view == LoginView.connected: LoginButton {
+        text: "Sair";
+        enabled: !Login.busy;
+        clicked => { Login.logout(); }
+    }
+
+    if Login.view != LoginView.waiting: LoginButton {
+        text: Login.view == LoginView.connected ? "Fechar" : "Continuar sem conta";
+        clicked => { Login.continue-offline(); }
+    }
+}
+
+component LoginCard inherits Card {
+    width: 380px;
+    accessible-role: groupbox;
+    accessible-label: "Conta VeloCS";
+
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 16px;
+        padding-bottom: 12px;
+        spacing: 24px;
+
+        VerticalLayout {
+            spacing: 8px;
+
+            Text {
+                text: "VeloCS";
+                font-size: 24px;
+                font-weight: 700;
+                color: Theme.foreground;
+                horizontal-alignment: center;
+            }
+
+            if Login.view == LoginView.disconnected: Text {
+                text: "Entre para ver as configs dos pros";
+                font-size: 14px;
+                color: Theme.low-contrast;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            if Login.view != LoginView.disconnected: ToneText {
+                text: Login.view == LoginView.waiting ? "Termine o login no navegador"
+                    : Login.view == LoginView.connected ? "Conta conectada"
+                    : Login.view == LoginView.cancelled ? "Login cancelado ou recusado"
+                    : Login.view == LoginView.timed-out ? "O login expirou"
+                    : Login.view == LoginView.offline ? "Sem internet"
+                    : Login.view == LoginView.expired ? "Entre de novo"
+                    : "Não foi possível acessar sua conta";
+                tone: Login.view == LoginView.connected ? Tone.good : Tone.neutral;
+                font-size: 15px;
+                horizontal-alignment: center;
+            }
+
+            if Login.view == LoginView.connected || Login.view == LoginView.offline || Login.view == LoginView.expired: Text {
+                text: Login.view == LoginView.connected ? Login.account-name
+                    : Login.view == LoginView.offline ? "Os recursos locais continuam disponíveis."
+                    : "Seus perfis salvos continuam disponíveis.";
+                font-size: 13px;
+                color: Login.view == LoginView.connected ? Theme.foreground : Theme.low-contrast;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        LoginActions { }
+
+        VerticalLayout {
+            spacing: 2px;
+
+            Text {
+                text: "O login abre no seu navegador.";
+                font-size: 12px;
+                color: Theme.low-contrast;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: "O VeloCS não vê a sua senha.";
+                font-size: 12px;
+                color: Theme.low-contrast;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+export component LoginScreen inherits VerticalLayout {
+    alignment: center;
+
+    Timer {
+        interval: Login.refresh-in;
+        running: Login.presented && Login.view == LoginView.connected && !Login.busy;
+        triggered => { Login.check-session(); }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        padding: 24px;
+
+        LoginCard { }
+    }
+}

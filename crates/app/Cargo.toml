@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+csclient-backend = { path = "../backend" }
 csclient-core.workspace = true
 csclient-native.workspace = true
 csclient-steam.workspace = true
@@ -22,12 +23,16 @@ windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_System_Pipes",
     "Win32_System_Threading",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
 windows-registry.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

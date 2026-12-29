@@ -3,6 +3,7 @@
 mod benchmark;
 mod fps;
 mod instance;
+mod login;
 mod screens;
 mod window;
 
@@ -66,6 +67,7 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
 
     benchmark::connect(&ui);
     fps::connect(&ui, runtime.handle().clone());
+    login::connect(&ui, runtime.handle().clone(), paths);
 
     navigate(&ui, &launch);
     ui.show()?;

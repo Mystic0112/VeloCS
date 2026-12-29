@@ -4,8 +4,10 @@ import { Sidebar } from "sidebar.slint";
 import { Tone } from "components.slint";
 import { Benchmark } from "benchmark.slint";
 import { Fps, FpsScreen, FpsView, StatusItem } from "fps.slint";
+import { Login, LoginScreen, LoginView } from "login.slint";
 
 export { Backend, Benchmark, Fps, FpsView, Nav, Screen, ScreenInfo, StatusItem, Tone }
+export { Login, LoginView }
 
 component Line inherits HorizontalLayout {
     in property <string> label;
@@ -55,6 +57,7 @@ export component MainWindow inherits Window {
     default-font-size: 14px;
 
     HorizontalLayout {
+        visible: !Login.presented;
         Sidebar { }
 
         VerticalLayout {
@@ -82,4 +85,6 @@ export component MainWindow inherits Window {
             }
         }
     }
+
+    if Login.presented: LoginScreen { }
 }
