@@ -307,11 +307,21 @@ impl Engine {
         Ok(())
     }
 
+    fn video_blocked(&self) -> io::Result<bool> {
+        crate::session::Session::journal_exists(self.path.parent().unwrap_or(Path::new("")))
+    }
+
     // Reconcilia só o diário: nunca repete uma escrita durante a abertura.
     pub fn recover(&mut self) -> io::Result<()> {
+        self.recover_pending(self.video_blocked()?)
+    }
+
+    fn recover_pending(&mut self, video_blocked: bool) -> io::Result<()> {
         for index in 0..self.journal.entries.len() {
             let entry = &self.journal.entries[index];
-            if entry.status != Status::Pending {
+            if entry.status != Status::Pending
+                || (video_blocked && entry.operation == Operation::VideoConfig)
+            {
                 continue;
             }
             let change = entry.change.as_ref().expect("pendência sem captura");
@@ -397,8 +407,13 @@ impl Engine {
     }
 
     pub fn apply(&mut self, inputs: &Inputs<'_>) -> io::Result<()> {
-        self.recover()?;
+        let video_blocked = self.video_blocked()?;
+        self.recover_pending(video_blocked)?;
         for operation in Operation::ALL {
+            if operation == Operation::VideoConfig && video_blocked {
+                self.skip_video()?;
+                continue;
+            }
             if operation == Operation::VideoConfig
                 && inputs.preset == Preset::Balanced
                 && self
@@ -497,7 +512,7 @@ impl Engine {
                         if entry.status != Status::Applied {
                             self.finish(index, Status::Applied, "", true)?;
                         }
-                    } else if entry.status == Status::Failed
+                    } else if (entry.status == Status::Failed || entry.reason == PRO_CONFIG_VIDEO)
                         && keys.iter().all(|key| value(key) == Some(&key.original))
                     {
                         self.finish(index, Status::Undone, "", false)?;
@@ -547,11 +562,35 @@ impl Engine {
     }
 
     pub fn remove(&mut self, cs2_open: &dyn Fn() -> io::Result<bool>) -> io::Result<()> {
-        self.recover()?;
+        let video_blocked = self.video_blocked()?;
+        self.recover_pending(video_blocked)?;
         for operation in Operation::ALL.into_iter().rev() {
-            self.remove_one(operation, cs2_open)?;
+            if operation == Operation::VideoConfig && video_blocked {
+                self.skip_video()?;
+            } else {
+                self.remove_one(operation, cs2_open)?;
+            }
         }
         self.save_preset(None)
+    }
+
+    fn skip_video(&mut self) -> io::Result<()> {
+        let operation = Operation::VideoConfig;
+        if self.journal.entry(operation).is_some() {
+            self.finish(
+                self.index(operation),
+                Status::Skipped,
+                PRO_CONFIG_VIDEO,
+                true,
+            )
+        } else {
+            self.record(Entry {
+                operation,
+                status: Status::Skipped,
+                reason: PRO_CONFIG_VIDEO.into(),
+                change: None,
+            })
+        }
     }
 
     fn index(&self, operation: Operation) -> usize {
@@ -836,6 +875,8 @@ impl Engine {
     }
 }
 
+const PRO_CONFIG_VIDEO: &str = "O PRO Config tem uma sessão ativa e mantém o controle do vídeo.";
+
 fn encode_string(value: &str) -> Vec<u8> {
     value
         .encode_utf16()
@@ -1106,6 +1147,47 @@ mod tests {
             Status::Undone
         );
         assert!(engine.journal().launch_args().is_empty());
+    }
+
+    #[test]
+    fn pro_config_journal_skips_video_apply_and_remove() {
+        let tmp = tempfile::tempdir().unwrap();
+        let session = tmp.path().join("pro-config-session.json");
+        let video = tmp.path().join("cs2_video.txt");
+        fs::write(&video, VIDEO).unwrap();
+        let mut engine = engine(tmp.path());
+        let input = inputs(Some(&video));
+        let assert_skipped = |engine: &Engine, expected: &[u8], captured: bool| {
+            let entry = engine.journal().entry(Operation::VideoConfig).unwrap();
+            assert_eq!(entry.status, Status::Skipped);
+            assert_eq!(entry.reason, PRO_CONFIG_VIDEO);
+            assert_eq!(entry.holds_change(), captured);
+            assert_eq!(fs::read(&video).unwrap(), expected);
+        };
+
+        fs::write(&session, b"{}").unwrap();
+        engine.apply(&input).unwrap();
+        assert_skipped(&engine, VIDEO, false);
+        assert_eq!(engine.journal().launch_args(), ["-threads", "9"]);
+
+        fs::remove_file(&session).unwrap();
+        engine.apply(&input).unwrap();
+        let boosted = fs::read(&video).unwrap();
+        assert_ne!(boosted, VIDEO);
+
+        fs::write(&session, b"{}").unwrap();
+        let profile_video = video_bytes(VIDEO, Preset::Competitive).unwrap();
+        fs::write(&video, &profile_video).unwrap();
+        engine.apply(&input).unwrap();
+        assert_skipped(&engine, &profile_video, true);
+        engine.remove(&|| Ok(false)).unwrap();
+        assert_skipped(&engine, &profile_video, true);
+        assert!(engine.journal().launch_args().is_empty());
+
+        fs::write(&video, boosted).unwrap();
+        fs::remove_file(&session).unwrap();
+        engine.remove(&|| Ok(false)).unwrap();
+        assert_eq!(fs::read(&video).unwrap(), VIDEO);
     }
 
     #[test]

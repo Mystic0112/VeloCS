@@ -12,6 +12,7 @@ use anyhow::{Result, anyhow, ensure};
 use csclient_steam::{
     boosters::{Engine, Entry, Inputs, Journal, Operation, Preset, Status},
     locate,
+    session::Session,
 };
 use csclient_store::{STORE_FILE, Store};
 use serde::{Deserialize, Serialize};
@@ -140,7 +141,10 @@ fn run(
     let mut needs_restart = false;
     let mut engine = access.engine();
     let recovered = match &mut engine {
-        Ok(engine) => engine.recover().map_err(Into::into),
+        Ok(engine) => {
+            let _guard = access.gate.blocking_lock();
+            engine.recover().map_err(Into::into)
+        }
         Err(_) => Ok(()),
     };
     show(
@@ -232,11 +236,16 @@ fn run(
                 engine = access.engine();
             }
             Request::Benchmark(with_booster) => {
+                let _benchmark = access.benchmark_gate.blocking_lock();
                 let _guard = access.gate.blocking_lock();
                 let measured = store
                     .as_ref()
                     .map_err(|e| anyhow!("{e}"))
                     .and_then(|store| {
+                        ensure!(
+                            !Session::journal_exists(access.data())?,
+                            "Aguarde a restauração do PRO Config antes de iniciar o benchmark."
+                        );
                         let engine = access.engine()?;
                         let args = benchmark_args(engine.journal(), with_booster, setup.preset)?;
                         engine.verify_applied()?;

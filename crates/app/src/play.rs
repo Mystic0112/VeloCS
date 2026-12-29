@@ -52,9 +52,10 @@ struct Work {
     id: u64,
     action: Action,
     base: Option<PathBuf>,
+    gamersclub: bool,
 }
 
-pub fn connect(ui: &MainWindow, runtime: &Handle, boosters: Access) {
+pub fn connect(ui: &MainWindow, runtime: &Handle, boosters: Access, apply: crate::apply::Control) {
     let (events, rx) = mpsc::unbounded_channel();
     let start = events.clone();
     let weak = ui.as_weak();
@@ -71,7 +72,7 @@ pub fn connect(ui: &MainWindow, runtime: &Handle, boosters: Access) {
 
     let (work, commands) = mpsc::unbounded_channel();
     runtime.spawn(run(ui.as_weak(), rx, work));
-    runtime.spawn(execute(ui.as_weak(), commands, events, boosters));
+    runtime.spawn(execute(ui.as_weak(), commands, events, boosters, apply));
 }
 
 async fn run(
@@ -88,6 +89,7 @@ async fn run(
     let mut base = None;
     let mut id = 0;
     let mut displayed = None;
+    let mut gamersclub = false;
     loop {
         let input = tokio::select! {
             _ = poll.tick() => match tokio::task::spawn_blocking(read_steam).await {
@@ -113,6 +115,11 @@ async fn run(
         let now = clock.elapsed();
         let action;
         (machine, action) = play::step(machine, input, now);
+        if let Input::Start { gamersclub: mode } = input
+            && matches!(action, Some(Action::Prepare | Action::OpenSteam { .. }))
+        {
+            gamersclub = mode;
+        }
         let view = machine.view(now);
         if displayed.as_ref() != Some(&view) {
             if ui
@@ -130,6 +137,7 @@ async fn run(
                     id,
                     action,
                     base: base.clone(),
+                    gamersclub,
                 })
                 .is_err()
             {
@@ -211,11 +219,20 @@ async fn execute(
     mut commands: mpsc::UnboundedReceiver<Work>,
     events: mpsc::UnboundedSender<Event>,
     boosters: Access,
+    apply: crate::apply::Control,
 ) {
     let mut hooks = Hooks::default();
-    while let Some(Work { id, action, base }) = commands.recv().await {
+    let mut profile = crate::apply::Launch::default();
+    while let Some(Work {
+        id,
+        action,
+        base,
+        gamersclub,
+    }) = commands.recv().await
+    {
         let result = match action {
             Action::Prepare => {
+                profile = apply.prepare(base.clone(), gamersclub).await;
                 hooks.apply_saturation(&ui).await;
                 Ok(())
             }
@@ -225,6 +242,8 @@ async fn execute(
                 Ok(())
             }
             Action::Stopped | Action::Reset => {
+                apply.reset();
+                profile = crate::apply::Launch::default();
                 hooks.restore(&ui).await;
                 Ok(())
             }
@@ -232,26 +251,27 @@ async fn execute(
                 steam_command(base.as_deref(), if silent { &["-silent"] } else { &[] })
                     .and_then(|mut command| command.spawn().map(drop).context("abrir Steam"))
             }
-            Action::Launch => {
+            Action::Launch | Action::LaunchUrl => {
                 let child = with_launch_gate(&boosters, |args| {
-                    launch_command(base.as_deref(), args)?
+                    let use_url = action == Action::LaunchUrl && args.is_empty() && !profile.exec;
+                    let args = profile_args(args, &profile);
+                    if use_url && args.is_empty() {
+                        open_url(w!("steam://launch/730"))?;
+                        return Ok(None);
+                    }
+                    launch_command(base.as_deref(), &args)?
                         .spawn()
+                        .map(Some)
                         .context("executar -applaunch")
                 });
                 match child {
-                    Ok(child) => wait_for_launch(child).await,
+                    Ok(Some(child)) => wait_for_launch(child).await,
+                    Ok(None) => Ok(()),
                     Err(error) => Err(error),
                 }
             }
             Action::Install => open_url(w!("steam://install/730")),
             Action::Downloads => open_url(w!("steam://nav/downloads")),
-            Action::LaunchUrl => with_launch_gate(&boosters, |args| {
-                ensure!(
-                    args.is_empty(),
-                    "A Steam precisa ser localizada para lançar o CS2 com os argumentos do FPS+."
-                );
-                open_url(w!("steam://launch/730"))
-            }),
         };
         if let Err(error) = &result {
             warn!(?action, %error, "falha ao executar ação da Steam");
@@ -267,6 +287,31 @@ async fn execute(
             return;
         }
     }
+}
+
+fn profile_args(extra: &[String], profile: &crate::apply::Launch) -> Vec<String> {
+    let mut fps_args = extra.iter();
+    let mut args = Vec::new();
+    let profile_threads = profile
+        .args
+        .iter()
+        .any(|arg| arg.eq_ignore_ascii_case("-threads"));
+    while let Some(arg) = fps_args.next() {
+        if profile_threads && arg.eq_ignore_ascii_case("-threads") {
+            // O FPS+ gera o par "-threads", valor.
+            fps_args.next();
+        } else {
+            args.push(arg.clone());
+        }
+    }
+    args.extend_from_slice(&profile.args);
+    if profile.reflex {
+        args.retain(|arg| !arg.eq_ignore_ascii_case("-noreflex"));
+    }
+    if profile.exec {
+        args.extend(["+exec".into(), "velocs".into()]);
+    }
+    args
 }
 
 fn steam_command(base: Option<&Path>, args: &[&str]) -> Result<Command> {
@@ -551,6 +596,35 @@ mod tests {
         assert_eq!(
             command.get_args().collect::<Vec<_>>(),
             ["-applaunch", "730", "-novid", "+exemplo", "com espaço"]
+        );
+    }
+
+    #[test]
+    fn profile_exec_is_last_and_reflex_filters_extra_arguments() {
+        let profile = crate::apply::Launch {
+            args: vec![
+                "-NOREFLEX".into(),
+                "-THREADS".into(),
+                "6".into(),
+                "+exec".into(),
+                "outro".into(),
+            ],
+            reflex: true,
+            exec: true,
+        };
+        assert_eq!(
+            profile_args(
+                &[
+                    "-threads".into(),
+                    "9".into(),
+                    "-noreflex".into(),
+                    "-novid".into()
+                ],
+                &profile
+            ),
+            [
+                "-novid", "-THREADS", "6", "+exec", "outro", "+exec", "velocs"
+            ]
         );
     }
 }

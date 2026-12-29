@@ -93,6 +93,7 @@ pub struct Viewmodel {
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Video {
     pub defaultres: Option<u32>,
     pub defaultresheight: Option<u32>,
@@ -103,9 +104,29 @@ pub struct Video {
     pub msaa_samples: Option<u8>,
     pub r_low_latency: Option<u8>,
     pub fps_max: Option<f32>,
+    pub aspectratiomode: Option<u8>,
+    pub r_csgo_cmaa_enable: Option<bool>,
+    pub videocfg_shadow_quality: Option<u8>,
+    pub videocfg_dynamic_shadows: Option<bool>,
+    pub videocfg_texture_detail: Option<u8>,
+    pub r_texturefilteringquality: Option<u8>,
+    pub shaderquality: Option<u8>,
+    pub videocfg_particle_detail: Option<u8>,
+    pub videocfg_ao_detail: Option<u8>,
+    pub videocfg_hdr_detail: Option<i8>,
+    pub videocfg_fsr_detail: Option<u8>,
+    pub coop_fullscreen: Option<bool>,
+    pub fullscreen_min_on_focus_loss: Option<bool>,
+    pub refreshrate_numerator: Option<u32>,
+    pub refreshrate_denominator: Option<u32>,
+    pub monitor_index: Option<u32>,
+    pub r_fullscreen_gamma: Option<f32>,
+    pub r_player_visibility_mode: Option<bool>,
+    pub r_show_build_info: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Hud {
     pub cl_hud_color: Option<u8>,
     pub hud_scaling: Option<f32>,
@@ -113,9 +134,13 @@ pub struct Hud {
     pub safezoney: Option<f32>,
     pub cl_hud_telemetry_frametime_show: Option<u8>,
     pub cl_hud_telemetry_ping_show: Option<u8>,
+    pub cl_hud_telemetry_net_misdelivery_show: Option<u8>,
+    pub cl_hud_telemetry_net_quality_graph_show: Option<u8>,
+    pub cl_hud_telemetry_serverrecvmargin_graph_show: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Radar {
     pub cl_radar_always_centered: Option<bool>,
     pub cl_radar_rotate: Option<bool>,
@@ -123,13 +148,37 @@ pub struct Radar {
     pub cl_hud_radar_scale: Option<f32>,
     pub cl_radar_scale: Option<f32>,
     pub cl_hud_radar_background_alpha: Option<f32>,
+    pub cl_hud_radar_blur_background: Option<bool>,
+    pub cl_hud_radar_map_additive: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Mouse {
     pub sensitivity: Option<f32>,
     pub zoom_sensitivity_ratio: Option<f32>,
     pub m_yaw: Option<f32>,
+    pub cl_predict_body_shot_fx: Option<bool>,
+    pub cl_predict_head_shot_fx: Option<bool>,
+    pub cl_predict_kill_ragdolls: Option<bool>,
+    pub volume: Option<f32>,
+    pub snd_voipvolume: Option<f32>,
+    pub snd_musicvolume: Option<f32>,
+    pub snd_menumusic_volume: Option<f32>,
+    pub snd_roundstart_volume: Option<f32>,
+    pub snd_roundend_volume: Option<f32>,
+    pub snd_mvp_volume: Option<f32>,
+    pub snd_tensecondwarning_volume: Option<f32>,
+    pub snd_headphone_eq: Option<u8>,
+    pub voice_modenable: Option<bool>,
+    pub voice_vox: Option<bool>,
+    pub snd_mute_losefocus: Option<bool>,
+    pub snd_mute_mvp_music_live_players: Option<bool>,
+    pub snd_steamaudio_enable_perspective_correction: Option<bool>,
+    pub voice_always_sample_mic: Option<bool>,
+    pub snd_spatialize_lerp: Option<f32>,
+    pub cl_silencer_mode: Option<u8>,
+    pub launch_options: Option<String>,
 }
 
 fn read_block(
@@ -157,8 +206,7 @@ fn read_block(
     Ok(Some(entries.to_vec()))
 }
 
-// A versão só desempata a mesma convar no mesmo arquivo.
-fn convar<'a>(entries: &'a [vdf::Entry], key: &str) -> Option<&'a str> {
+fn versioned_convar<'a>(entries: &'a [vdf::Entry], key: &str) -> Option<(Option<u64>, &'a str)> {
     entries
         .iter()
         .filter_map(|entry| {
@@ -171,11 +219,9 @@ fn convar<'a>(entries: &'a [vdf::Entry], key: &str) -> Option<&'a str> {
                 None if entry.key.eq_ignore_ascii_case(key) => None,
                 _ => return None,
             };
-            Some((version, &entry.value))
+            Some((version, entry.value.as_str()?))
         })
-        .max_by_key(|(version, _)| *version)?
-        .1
-        .as_str()
+        .max_by_key(|(version, _)| *version)
 }
 
 fn integer<T: std::str::FromStr>(raw: Option<&str>) -> Option<T> {
@@ -215,6 +261,33 @@ fn bindings(entries: Vec<vdf::Entry>) -> Binds {
     result
 }
 
+pub(crate) fn read_crosshair<'a>(get: impl Fn(&str) -> Option<&'a str>) -> Crosshair {
+    Crosshair {
+        cl_crosshairstyle: integer(get("cl_crosshairstyle")).filter(|style| *style <= 9),
+        cl_crosshair_length: number(get("cl_crosshair_length")),
+        cl_crosshair_gap: number(get("cl_crosshair_gap")),
+        cl_crosshair_thickness: number(get("cl_crosshair_thickness")),
+        cl_crosshair_screen_height: number(get("cl_crosshair_screen_height")),
+        cl_crosshair_drawoutline: outline(get("cl_crosshair_drawoutline")),
+        cl_crosshaircolor_r: integer(get("cl_crosshaircolor_r")),
+        cl_crosshaircolor_g: integer(get("cl_crosshaircolor_g")),
+        cl_crosshaircolor_b: integer(get("cl_crosshaircolor_b")),
+        cl_crosshaircolor_a: integer(get("cl_crosshaircolor_a")),
+        cl_crosshairoutline_r: integer(get("cl_crosshairoutline_r")),
+        cl_crosshairoutline_g: integer(get("cl_crosshairoutline_g")),
+        cl_crosshairoutline_b: integer(get("cl_crosshairoutline_b")),
+        cl_crosshairoutline_a: integer(get("cl_crosshairoutline_a")),
+        cl_crosshairdot: flag(get("cl_crosshairdot")),
+        cl_crosshair_t: flag(get("cl_crosshair_t")),
+        cl_crosshair_recoil: flag(get("cl_crosshair_recoil")),
+        cl_crosshair_dynamic_spread_limit: number(get("cl_crosshair_dynamic_spread_limit")),
+        cl_crosshair_dynamic_maxdist_splitratio: number(get(
+            "cl_crosshair_dynamic_maxdist_splitratio",
+        )),
+        cl_crosshair_sniper_width: number(get("cl_crosshair_sniper_width")),
+    }
+}
+
 pub fn read(cfg_dir: &Path) -> Result<Settings, SettingsError> {
     let user = read_block(cfg_dir.join(USER), &["config", "convars"])?;
     let machine = read_block(cfg_dir.join(MACHINE), &["config", "convars"])?;
@@ -225,9 +298,19 @@ pub fn read(cfg_dir: &Path) -> Result<Settings, SettingsError> {
             path: cfg_dir.to_owned(),
         });
     }
+    let user = user.as_deref().unwrap_or_default();
+    let machine = machine.as_deref().unwrap_or_default();
     let get = |key: &str| {
-        convar(user.as_deref().unwrap_or_default(), key)
-            .or_else(|| convar(machine.as_deref().unwrap_or_default(), key))
+        versioned_convar(user, key)
+            .or_else(|| versioned_convar(machine, key))
+            .map(|(_, value)| value)
+    };
+    let audio = |key: &str| {
+        [machine, user]
+            .into_iter()
+            .filter_map(|entries| versioned_convar(entries, key))
+            .max_by_key(|(version, _)| *version)
+            .map(|(_, value)| value)
     };
     let setting = |key: &str| {
         vdf::find(video.as_deref().unwrap_or_default(), key).and_then(|entry| entry.value.as_str())
@@ -245,30 +328,7 @@ pub fn read(cfg_dir: &Path) -> Result<Settings, SettingsError> {
         .filter(|hz| hz.is_finite());
 
     Ok(Settings {
-        crosshair: Crosshair {
-            cl_crosshairstyle: integer(get("cl_crosshairstyle")).filter(|style| *style <= 9),
-            cl_crosshair_length: number(get("cl_crosshair_length")),
-            cl_crosshair_gap: number(get("cl_crosshair_gap")),
-            cl_crosshair_thickness: number(get("cl_crosshair_thickness")),
-            cl_crosshair_screen_height: number(get("cl_crosshair_screen_height")),
-            cl_crosshair_drawoutline: outline(get("cl_crosshair_drawoutline")),
-            cl_crosshaircolor_r: integer(get("cl_crosshaircolor_r")),
-            cl_crosshaircolor_g: integer(get("cl_crosshaircolor_g")),
-            cl_crosshaircolor_b: integer(get("cl_crosshaircolor_b")),
-            cl_crosshaircolor_a: integer(get("cl_crosshaircolor_a")),
-            cl_crosshairoutline_r: integer(get("cl_crosshairoutline_r")),
-            cl_crosshairoutline_g: integer(get("cl_crosshairoutline_g")),
-            cl_crosshairoutline_b: integer(get("cl_crosshairoutline_b")),
-            cl_crosshairoutline_a: integer(get("cl_crosshairoutline_a")),
-            cl_crosshairdot: flag(get("cl_crosshairdot")),
-            cl_crosshair_t: flag(get("cl_crosshair_t")),
-            cl_crosshair_recoil: flag(get("cl_crosshair_recoil")),
-            cl_crosshair_dynamic_spread_limit: number(get("cl_crosshair_dynamic_spread_limit")),
-            cl_crosshair_dynamic_maxdist_splitratio: number(get(
-                "cl_crosshair_dynamic_maxdist_splitratio",
-            )),
-            cl_crosshair_sniper_width: number(get("cl_crosshair_sniper_width")),
-        },
+        crosshair: read_crosshair(get),
         viewmodel: Viewmodel {
             viewmodel_fov: number(get("viewmodel_fov")),
             viewmodel_offset_x: number(get("viewmodel_offset_x")),
@@ -287,6 +347,68 @@ pub fn read(cfg_dir: &Path) -> Result<Settings, SettingsError> {
             msaa_samples: integer(setting("setting.msaa_samples")),
             r_low_latency: integer(setting("setting.r_low_latency")).filter(|mode| *mode <= 2),
             fps_max: number(get("fps_max")),
+            aspectratiomode: integer(
+                setting("setting.aspectratiomode").or_else(|| setting("aspectratiomode")),
+            ),
+            r_csgo_cmaa_enable: flag(
+                setting("setting.r_csgo_cmaa_enable").or_else(|| setting("r_csgo_cmaa_enable")),
+            ),
+            videocfg_shadow_quality: integer(
+                setting("setting.videocfg_shadow_quality")
+                    .or_else(|| setting("videocfg_shadow_quality")),
+            ),
+            videocfg_dynamic_shadows: flag(
+                setting("setting.videocfg_dynamic_shadows")
+                    .or_else(|| setting("videocfg_dynamic_shadows")),
+            ),
+            videocfg_texture_detail: integer(
+                setting("setting.videocfg_texture_detail")
+                    .or_else(|| setting("videocfg_texture_detail")),
+            ),
+            r_texturefilteringquality: integer(
+                setting("setting.r_texturefilteringquality")
+                    .or_else(|| setting("r_texturefilteringquality")),
+            ),
+            shaderquality: integer(
+                setting("setting.shaderquality").or_else(|| setting("shaderquality")),
+            ),
+            videocfg_particle_detail: integer(
+                setting("setting.videocfg_particle_detail")
+                    .or_else(|| setting("videocfg_particle_detail")),
+            ),
+            videocfg_ao_detail: integer(
+                setting("setting.videocfg_ao_detail").or_else(|| setting("videocfg_ao_detail")),
+            ),
+            videocfg_hdr_detail: integer(
+                setting("setting.videocfg_hdr_detail").or_else(|| setting("videocfg_hdr_detail")),
+            ),
+            videocfg_fsr_detail: integer(
+                setting("setting.videocfg_fsr_detail").or_else(|| setting("videocfg_fsr_detail")),
+            ),
+            coop_fullscreen: flag(
+                setting("setting.coop_fullscreen").or_else(|| setting("coop_fullscreen")),
+            ),
+            fullscreen_min_on_focus_loss: flag(
+                setting("setting.fullscreen_min_on_focus_loss")
+                    .or_else(|| setting("fullscreen_min_on_focus_loss")),
+            ),
+            refreshrate_numerator: integer(
+                setting("setting.refreshrate_numerator")
+                    .or_else(|| setting("refreshrate_numerator")),
+            ),
+            refreshrate_denominator: integer(
+                setting("setting.refreshrate_denominator")
+                    .or_else(|| setting("refreshrate_denominator")),
+            ),
+            monitor_index: integer(
+                setting("setting.monitor_index").or_else(|| setting("monitor_index")),
+            ),
+            r_fullscreen_gamma: number(get("r_fullscreen_gamma")),
+            r_player_visibility_mode: flag(
+                get("r_player_visibility_mode")
+                    .or_else(|| setting("setting.r_player_visibility_mode")),
+            ),
+            r_show_build_info: flag(get("r_show_build_info")),
         },
         hud: Hud {
             cl_hud_color: integer(get("cl_hud_color")),
@@ -295,6 +417,15 @@ pub fn read(cfg_dir: &Path) -> Result<Settings, SettingsError> {
             safezoney: number(get("safezoney")),
             cl_hud_telemetry_frametime_show: integer(get("cl_hud_telemetry_frametime_show")),
             cl_hud_telemetry_ping_show: integer(get("cl_hud_telemetry_ping_show")),
+            cl_hud_telemetry_net_misdelivery_show: integer(get(
+                "cl_hud_telemetry_net_misdelivery_show",
+            )),
+            cl_hud_telemetry_net_quality_graph_show: integer(get(
+                "cl_hud_telemetry_net_quality_graph_show",
+            )),
+            cl_hud_telemetry_serverrecvmargin_graph_show: integer(get(
+                "cl_hud_telemetry_serverrecvmargin_graph_show",
+            )),
         },
         radar: Radar {
             cl_radar_always_centered: flag(get("cl_radar_always_centered")),
@@ -303,11 +434,36 @@ pub fn read(cfg_dir: &Path) -> Result<Settings, SettingsError> {
             cl_hud_radar_scale: number(get("cl_hud_radar_scale")),
             cl_radar_scale: number(get("cl_radar_scale")),
             cl_hud_radar_background_alpha: number(get("cl_hud_radar_background_alpha")),
+            cl_hud_radar_blur_background: flag(get("cl_hud_radar_blur_background")),
+            cl_hud_radar_map_additive: flag(get("cl_hud_radar_map_additive")),
         },
         mouse: Mouse {
             sensitivity: number(get("sensitivity")),
             zoom_sensitivity_ratio: number(get("zoom_sensitivity_ratio")),
             m_yaw: number(get("m_yaw")),
+            cl_predict_body_shot_fx: flag(get("cl_predict_body_shot_fx")),
+            cl_predict_head_shot_fx: flag(get("cl_predict_head_shot_fx")),
+            cl_predict_kill_ragdolls: flag(get("cl_predict_kill_ragdolls")),
+            volume: number(audio("volume")),
+            snd_voipvolume: number(audio("snd_voipvolume")),
+            snd_musicvolume: number(audio("snd_musicvolume")),
+            snd_menumusic_volume: number(audio("snd_menumusic_volume")),
+            snd_roundstart_volume: number(audio("snd_roundstart_volume")),
+            snd_roundend_volume: number(audio("snd_roundend_volume")),
+            snd_mvp_volume: number(audio("snd_mvp_volume")),
+            snd_tensecondwarning_volume: number(audio("snd_tensecondwarning_volume")),
+            snd_headphone_eq: integer(audio("snd_headphone_eq")),
+            voice_modenable: flag(audio("voice_modenable")),
+            voice_vox: flag(audio("voice_vox")),
+            snd_mute_losefocus: flag(audio("snd_mute_losefocus")),
+            snd_mute_mvp_music_live_players: flag(audio("snd_mute_mvp_music_live_players")),
+            snd_steamaudio_enable_perspective_correction: flag(audio(
+                "snd_steamaudio_enable_perspective_correction",
+            )),
+            voice_always_sample_mic: flag(audio("voice_always_sample_mic")),
+            snd_spatialize_lerp: number(audio("snd_spatialize_lerp")),
+            cl_silencer_mode: integer(get("cl_silencer_mode")),
+            launch_options: None,
         },
         binds: bindings(keys.unwrap_or_default()),
     })
@@ -399,6 +555,9 @@ mod tests {
                 msaa_samples: Some(4),
                 r_low_latency: Some(2),
                 fps_max: Some(240.0),
+                refreshrate_numerator: Some(144000),
+                refreshrate_denominator: Some(1000),
+                ..Video::default()
             }
         );
         assert_eq!(settings.hud.cl_hud_telemetry_frametime_show, Some(2));
@@ -455,7 +614,10 @@ mod tests {
             "sensitivity NaN cl_crosshair_gap -inf fps_max 1e99 cl_crosshairstyle 10 cl_crosshair_drawoutline 3",
         );
         fs::write(tmp.path().join(VIDEO), "video.cfg { setting.refreshrate_numerator 120 setting.refreshrate_denominator 0 setting.r_low_latency 3 }").unwrap();
-        assert_eq!(read(tmp.path()).unwrap(), Settings::default());
+        let mut expected = Settings::default();
+        expected.video.refreshrate_numerator = Some(120);
+        expected.video.refreshrate_denominator = Some(0);
+        assert_eq!(read(tmp.path()).unwrap(), expected);
     }
 
     #[test]

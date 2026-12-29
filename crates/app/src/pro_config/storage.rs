@@ -1,11 +1,12 @@
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
 };
 use tempfile::NamedTempFile;
 
-use super::domain::Profiles;
+use super::{apply, domain::Profiles};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -24,6 +25,8 @@ pub struct Store {
     previous: Option<Vec<u8>>,
     data: Profiles,
     pending: bool,
+    revision: u64,
+    edits: BTreeMap<u64, BTreeMap<String, u64>>,
 }
 
 fn read(path: &Path) -> Result<Option<Vec<u8>>, Error> {
@@ -51,6 +54,8 @@ impl Store {
             previous,
             data,
             pending: false,
+            revision: 0,
+            edits: BTreeMap::new(),
         })
     }
 
@@ -59,8 +64,64 @@ impl Store {
     }
 
     pub fn update(&mut self, change: impl FnOnce(&mut Profiles)) {
+        let before = self.data.clone();
         change(&mut self.data);
         self.pending = true;
+        self.revision += 1;
+        for profile in &self.data.perfis {
+            let Some(previous) = before.perfis.iter().find(|old| old.id == profile.id) else {
+                continue;
+            };
+            if previous == profile {
+                continue;
+            }
+            let previous = apply::fields(previous);
+            let current = apply::fields(profile);
+            for key in previous.keys().chain(current.keys()) {
+                if previous.get(key) != current.get(key) {
+                    self.edits
+                        .entry(profile.id)
+                        .or_default()
+                        .insert(key.clone(), self.revision);
+                }
+            }
+        }
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn edits_since(&self, since: u64) -> BTreeMap<u64, BTreeSet<String>> {
+        self.edits
+            .iter()
+            .filter_map(|(id, fields)| {
+                let keys: BTreeSet<_> = fields
+                    .iter()
+                    .filter(|(_, revision)| **revision > since)
+                    .map(|(key, _)| key.clone())
+                    .collect();
+                (!keys.is_empty()).then_some((*id, keys))
+            })
+            .collect()
+    }
+
+    pub fn capture(&mut self, capture: &csclient_steam::session::Capture) -> Result<bool, Error> {
+        let mut next = self.data.clone();
+        for profile in &mut next.perfis {
+            apply::capture(profile, capture);
+        }
+        if next == self.data {
+            return Ok(false);
+        }
+        let previous = std::mem::replace(&mut self.data, next);
+        let was_pending = std::mem::replace(&mut self.pending, true);
+        if let Err(error) = self.flush() {
+            self.data = previous;
+            self.pending = was_pending;
+            return Err(error);
+        }
+        Ok(true)
     }
 
     pub fn flush(&mut self) -> Result<(), Error> {
@@ -136,6 +197,41 @@ mod tests {
         let aim = reopened.data().perfis[0].aim();
         assert_eq!(aim.cl_crosshair_dynamic_maxdist_splitratio, Some(0.62));
         assert_eq!(aim.cl_crosshair_sniper_width, Some(3.));
+    }
+
+    #[test]
+    fn opens_previous_video_general_and_binds_shape() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("pro-config.json"),
+            r#"{
+                "version": 1,
+                "perfis": [{
+                    "id": 1, "nome": "Verde", "cor": [0, 255, 0], "ativo": true,
+                    "video": {"origem": "Importado", "valores": {"defaultres": 1920}},
+                    "geral": {"origem": "Importado", "valores": {"sensitivity": 1.5}},
+                    "atalhos": {"origem": "Importado", "valores": {"SPACE": "+jump"}}
+                }]
+            }"#,
+        )
+        .unwrap();
+        let mut store = Store::open(dir.path()).unwrap();
+        store.update(|profiles| {
+            let p = profiles.current().unwrap();
+            let settings = csclient_steam::settings::Settings::from(&*p);
+            assert_eq!(settings.video.defaultres, Some(1920));
+            assert_eq!(settings.mouse.sensitivity, Some(1.5));
+            assert_eq!(settings.mouse.volume, None);
+            super::super::binds::change(p, "+jump", Some("f"));
+        });
+        store.flush().unwrap();
+        let reopened = Store::open(dir.path()).unwrap();
+        assert_eq!(reopened.data().perfis[0].teclas_livres, ["space"]);
+        assert!(
+            fs::read_to_string(&store.path)
+                .unwrap()
+                .contains("unboundKeys")
+        );
     }
 
     #[test]
