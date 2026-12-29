@@ -11,8 +11,9 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 chrono.workspace = true
-clipboard-win = "5.5"
+clipboard-win.workspace = true
 csclient-backend = { path = "../backend" }
+csclient-clips = { path = "../clips" }
 csclient-community = { path = "../community" }
 csclient-core.workspace = true
 csclient-native.workspace = true
@@ -37,6 +38,7 @@ windows = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 windows-registry.workspace = true
+zeroize.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true

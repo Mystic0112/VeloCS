@@ -1,0 +1,61 @@
+export enum ClipsState {
+    off, waiting-game, connecting, recording, obs-closed, bad-password,
+    replay-disabled, hotkey-busy, port-busy, error,
+}
+
+export enum ClipsListState { loading, ready, empty, no-results, error }
+
+export struct ClipItem {
+    id: string,
+    title: string,
+    map: string,
+    kills: int,
+    headshots: int,
+    origin: string,
+    date-label: string,
+    size-label: string,
+    favorite: bool,
+    missing: bool,
+    selected: bool,
+}
+
+export global Clips {
+    in property <bool> enabled;
+    in property <bool> auto;
+    in property <string> hotkey-label: "Alt+F8";
+    in property <int> obs-port: 4455;
+    in property <bool> has-password;
+    in property <ClipsState> state: ClipsState.off;
+    in property <string> message;
+    in property <[ClipItem]> items;
+    in property <ClipsListState> list-state: ClipsListState.loading;
+    in property <int> min-kills;
+    in property <string> map;
+    in property <[string]> maps;
+    in property <string> origin;
+    in property <string> period;
+    in property <string> query;
+    in property <int> selected-count;
+    in property <bool> needs-game-restart;
+
+    callback set-enabled(bool);
+    callback set-auto(bool);
+    callback set-hotkey(string) -> bool;
+    callback set-obs(int, string);
+    callback test-obs();
+    callback save-now();
+    callback set-filter-min-kills(int);
+    callback set-filter-map(string);
+    callback set-filter-origin(string);
+    callback set-filter-period(string);
+    callback set-filter-query(string);
+    callback toggle-select(string);
+    callback clear-selection();
+    callback toggle-favorite(string);
+    callback rename(string, string);
+    callback open(string);
+    callback reveal(string);
+    callback copy();
+    callback delete-selected();
+    callback refresh();
+}
