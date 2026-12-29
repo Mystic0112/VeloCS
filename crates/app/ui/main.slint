@@ -17,6 +17,10 @@ import { Login, LoginScreen, LoginView } from "login.slint";
 
 export { Login, LoginView }
 
+import { Community, CommunityState, NewsCategory, NewsPeriod, NewsItem, Article, ArticleBlock, ArticleBlockKind, RankingRegion, RankingItem, TeamSort, TeamItem } from "community_model.slint";
+
+export { Community, CommunityState, NewsCategory, NewsPeriod, NewsItem, Article, ArticleBlock, ArticleBlockKind, RankingRegion, RankingItem, TeamSort, TeamItem }
+
 component Line inherits HorizontalLayout {
     in property <string> label;
     in property <string> value;
@@ -55,6 +59,10 @@ component PendingScreen inherits VerticalLayout {
 }
 
 export component MainWindow inherits Window {
+    callback community-screen-opened(Screen);
+    property <Screen> community-screen: Nav.current;
+    changed community-screen => { root.community-screen-opened(root.community-screen); }
+
     title: "CSClient-rs";
     preferred-width: 1400px;
     preferred-height: 864px;

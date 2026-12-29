@@ -1,0 +1,70 @@
+export enum CommunityState { idle, loading, ready, empty, error }
+export enum NewsCategory { all, community, updates }
+export enum NewsPeriod { recent, today, week, month, oldest }
+export enum ArticleBlockKind { heading, paragraph, list-item }
+export enum RankingRegion { global, europe, americas, asia }
+export enum TeamSort { ranking, name }
+
+export struct NewsItem {
+    id: string,
+    title: string,
+    summary: string,
+    category: NewsCategory,
+    date-label: string,
+}
+
+export struct ArticleBlock { kind: ArticleBlockKind, text: string }
+export struct Article { title: string, date-label: string, blocks: [ArticleBlock] }
+
+export struct RankingItem {
+    position: int,
+    change: int,
+    team: string,
+    players: [string],
+    points: int,
+}
+
+export struct TeamItem {
+    position: int,
+    team: string,
+    players: [string],
+    points: int,
+}
+
+export global Community {
+    in property <[NewsItem]> news;
+    in property <NewsCategory> news-category: NewsCategory.all;
+    in property <NewsPeriod> news-period: NewsPeriod.recent;
+    in property <CommunityState> news-state;
+    in property <bool> news-stale;
+    in property <Article> article;
+
+    in property <[RankingItem]> ranking;
+    in property <RankingRegion> region: RankingRegion.global;
+    in property <string> ranking-date;
+    in property <CommunityState> ranking-state;
+    in property <bool> ranking-stale;
+
+    in property <[TeamItem]> teams;
+    in property <TeamSort> team-sort: TeamSort.ranking;
+    in property <int> team-page: 1;
+    in property <int> team-pages;
+    in property <CommunityState> teams-state;
+    in property <bool> teams-stale;
+
+    out property <bool> matches-available: false;
+
+    callback open-news();
+    callback open-ranking();
+    callback open-teams();
+    callback refresh-news();
+    callback refresh-ranking();
+    callback set-news-category(NewsCategory);
+    callback set-news-period(NewsPeriod);
+    callback set-region(RankingRegion);
+    callback set-team-sort(TeamSort);
+    callback set-team-page(int);
+    callback open-article(string);
+    callback close-article();
+    callback open-article-in-browser();
+}

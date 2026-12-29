@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod benchmark;
+mod community;
 mod fps;
 mod instance;
 mod login;
@@ -78,9 +79,12 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
     login::connect(&ui, runtime.handle().clone(), paths);
 
     navigate(&ui, &launch);
+    community::connect(&ui, paths, runtime.handle());
     ui.show()?;
     if launch.background {
         ui.window().set_minimized(true);
+    } else {
+        ui.invoke_community_screen_opened(ui.global::<Nav>().get_current());
     }
 
     let weak = ui.as_weak();
@@ -89,6 +93,7 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
             navigate(&ui, &launch);
             if !launch.background {
                 window::bring_to_front(ui.window());
+                ui.invoke_community_screen_opened(ui.global::<Nav>().get_current());
             }
         });
         if let Err(e) = queued {
