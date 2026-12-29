@@ -1,0 +1,17 @@
+export enum GameMode { steam, gamersclub, faceit }
+export enum WindowsStartup { off, open, minimized }
+
+export global Settings {
+    in property <GameMode> mode: GameMode.steam;
+    in property <int> saturation;
+    in property <bool> minimize-with-game;
+    in property <WindowsStartup> windows-startup: WindowsStartup.off;
+    in property <string> version;
+    in property <string> error;
+
+    callback change-mode(GameMode);
+    callback change-saturation(int);
+    callback change-minimize-with-game(bool);
+    callback change-windows-startup(WindowsStartup);
+    callback copy-version();
+}

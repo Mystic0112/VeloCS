@@ -67,6 +67,8 @@ mod tests {
     fn link_content_cannot_inject_options() {
         assert!(!launch(&["--url", "--", "--hidden"]).background);
         assert!(launch(&["--hidden"]).background);
+        assert!(!launch(&["--", "--start-minimized"]).background);
+        assert!(launch(&["--start-minimized"]).background);
     }
 
     #[test]

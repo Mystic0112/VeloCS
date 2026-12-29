@@ -1,0 +1,16 @@
+export struct SearchResult {
+    title: string,
+    group: string,
+    icon: string,
+    index: int,
+}
+
+export global Search {
+    in-out property <bool> open;
+    in-out property <string> query;
+    in property <[SearchResult]> results;
+
+    callback changed(string);
+    callback choose(int);
+    callback open-config-section(int);
+}
