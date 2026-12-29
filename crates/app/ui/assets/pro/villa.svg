@@ -1,0 +1,244 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <defs>
+    <!-- Sunlit Mediterranean sky -->
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4e86c6"/>
+      <stop offset="48%" stop-color="#87b8e6"/>
+      <stop offset="82%" stop-color="#d5e5f2"/>
+      <stop offset="100%" stop-color="#f2e4cc"/>
+    </linearGradient>
+    <radialGradient id="sunGlow" cx="78%" cy="18%" r="28%">
+      <stop offset="0%" stop-color="#fff8dc" stop-opacity="0.95"/>
+      <stop offset="35%" stop-color="#ffe7a8" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#ffe7a8" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Warm stucco walls -->
+    <linearGradient id="wallLight" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f4e6cf"/>
+      <stop offset="100%" stop-color="#e2cca9"/>
+    </linearGradient>
+    <linearGradient id="wallMid" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#dec5a0"/>
+      <stop offset="100%" stop-color="#cfb288"/>
+    </linearGradient>
+    <linearGradient id="wallShade" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#b89f82"/>
+      <stop offset="100%" stop-color="#967f66"/>
+    </linearGradient>
+    <linearGradient id="wallRightShade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#d4ba96"/>
+      <stop offset="100%" stop-color="#ac9273"/>
+    </linearGradient>
+
+    <!-- Terracotta roofs -->
+    <linearGradient id="roofWarm" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c96b45"/>
+      <stop offset="100%" stop-color="#9e4829"/>
+    </linearGradient>
+    <linearGradient id="roofDark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#a85334"/>
+      <stop offset="100%" stop-color="#7c3820"/>
+    </linearGradient>
+
+    <!-- Stone courtyard paving -->
+    <linearGradient id="courtyard" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c8b9a3"/>
+      <stop offset="35%" stop-color="#b0a08b"/>
+      <stop offset="75%" stop-color="#8d7f6e"/>
+      <stop offset="100%" stop-color="#6b6054"/>
+    </linearGradient>
+    <linearGradient id="shadowCast" x1="0" y1="0" x2="1" y2="0.4">
+      <stop offset="0%" stop-color="#3c352f" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#3c352f" stop-opacity="0.08"/>
+    </linearGradient>
+
+    <!-- Fountain stone and water -->
+    <linearGradient id="stoneRim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ded4c5"/>
+      <stop offset="100%" stop-color="#9d9282"/>
+    </linearGradient>
+    <linearGradient id="water" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6fb4cf"/>
+      <stop offset="50%" stop-color="#4d91b0"/>
+      <stop offset="100%" stop-color="#386f8c"/>
+    </linearGradient>
+
+    <!-- Foliage (muted Mediterranean olive/cypress, avoids bright pure green) -->
+    <linearGradient id="cypress" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#566b4c"/>
+      <stop offset="100%" stop-color="#32412c"/>
+    </linearGradient>
+    <linearGradient id="distantHill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#8da1b0"/>
+      <stop offset="100%" stop-color="#b4bfbe"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Sky & Sun -->
+  <rect width="1280" height="430" fill="url(#sky)"/>
+  <rect width="1280" height="430" fill="url(#sunGlow)"/>
+  <circle cx="995" cy="128" r="34" fill="#fff9e6" opacity="0.9"/>
+
+  <!-- Soft clouds -->
+  <g fill="#ffffff" opacity="0.42">
+    <ellipse cx="260" cy="115" rx="95" ry="20"/>
+    <ellipse cx="320" cy="108" rx="65" ry="18"/>
+    <ellipse cx="640" cy="90" rx="115" ry="18"/>
+    <ellipse cx="715" cy="96" rx="70" ry="15"/>
+  </g>
+
+  <!-- Distant coastal hills -->
+  <path d="M0 355 Q240 285 520 330 T1020 315 T1280 340 L1280 430 L0 430 Z" fill="url(#distantHill)" opacity="0.72"/>
+
+  <!-- Distant cypress trees behind back wall -->
+  <g fill="url(#cypress)">
+    <path d="M352 290 Q362 195 372 290 Z"/>
+    <path d="M380 296 Q388 220 396 296 Z"/>
+    <path d="M888 286 Q898 188 908 286 Z"/>
+    <path d="M918 294 Q926 218 934 294 Z"/>
+  </g>
+
+  <!-- Background central Mediterranean facade (far end of courtyard) -->
+  <g id="back-villa">
+    <!-- Left background house -->
+    <polygon points="360,225 535,225 535,418 360,418" fill="url(#wallLight)"/>
+    <polygon points="350,228 448,182 544,228" fill="url(#roofWarm)"/>
+    <polygon points="354,228 542,228 542,235 354,235" fill="#7c3820"/>
+    <!-- Windows with blue shutters -->
+    <rect x="400" y="256" width="28" height="42" rx="2" fill="#3a4a5e"/>
+    <rect x="387" y="256" width="12" height="42" fill="#4f7496"/>
+    <rect x="429" y="256" width="12" height="42" fill="#4f7496"/>
+    <rect x="476" y="256" width="28" height="42" rx="2" fill="#3a4a5e"/>
+    <rect x="463" y="256" width="12" height="42" fill="#4f7496"/>
+    <rect x="505" y="256" width="12" height="42" fill="#4f7496"/>
+
+    <!-- Center arched bell-wall & loggia -->
+    <rect x="535" y="250" width="210" height="168" fill="url(#wallMid)"/>
+    <polygon points="528,252 640,214 752,252" fill="url(#roofWarm)"/>
+    <rect x="535" y="252" width="210" height="7" fill="#8b4227"/>
+    <!-- Three arches in loggia -->
+    <path d="M560 418 L560 335 A22 22 0 0 1 604 335 L604 418 Z" fill="#4f463e"/>
+    <path d="M618 418 L618 330 A22 22 0 0 1 662 330 L662 418 Z" fill="#463e37"/>
+    <path d="M676 418 L676 335 A22 22 0 0 1 720 335 L720 418 Z" fill="#4f463e"/>
+    <!-- Upper loggia frieze -->
+    <rect x="546" y="276" width="188" height="6" fill="#bda07c"/>
+    <circle cx="640" cy="296" r="10" fill="#4b5563" stroke="#e8d6b9" stroke-width="3"/>
+
+    <!-- Right background tower -->
+    <rect x="745" y="196" width="155" height="222" fill="url(#wallLight)"/>
+    <polygon points="736,198 822,158 910,198" fill="url(#roofWarm)"/>
+    <rect x="745" y="198" width="155" height="7" fill="#7c3820"/>
+    <!-- Arched tower window -->
+    <path d="M802 280 L802 238 A20 20 0 0 1 842 238 L842 280 Z" fill="#3a4a5e"/>
+    <rect x="794" y="280" width="56" height="6" fill="#d9c2a0"/>
+    <rect x="802" y="318" width="40" height="50" fill="#4c433b"/>
+  </g>
+
+  <!-- Stone Courtyard Ground -->
+  <polygon points="0,418 1280,418 1280,720 0,720" fill="url(#courtyard)"/>
+
+  <!-- Perspective Stone Paving Lines -->
+  <g stroke="#7a6d5e" stroke-width="1.4" opacity="0.48">
+    <line x1="0" y1="452" x2="1280" y2="452"/>
+    <line x1="0" y1="496" x2="1280" y2="496"/>
+    <line x1="0" y1="552" x2="1280" y2="552"/>
+    <line x1="0" y1="622" x2="1280" y2="622"/>
+    <line x1="0" y1="704" x2="1280" y2="704"/>
+    <!-- Radial perspective joints -->
+    <line x1="640" y1="418" x2="640" y2="720"/>
+    <line x1="560" y1="418" x2="420" y2="720"/>
+    <line x1="480" y1="418" x2="180" y2="720"/>
+    <line x1="400" y1="418" x2="-40" y2="640"/>
+    <line x1="720" y1="418" x2="860" y2="720"/>
+    <line x1="800" y1="418" x2="1100" y2="720"/>
+    <line x1="880" y1="418" x2="1320" y2="640"/>
+  </g>
+
+  <!-- Subtle Courtyard Cast Shadow from left building -->
+  <polygon points="0,565 375,418 590,418 290,720 0,720" fill="url(#shadowCast)"/>
+
+  <!-- Centerpiece Mediterranean Stone Fountain (balanced mid-tone around center) -->
+  <g id="fountain">
+    <!-- Ground shadow -->
+    <ellipse cx="640" cy="496" rx="136" ry="30" fill="#4f463d" opacity="0.45"/>
+    <!-- Lower basin base -->
+    <path d="M518 462 L518 486 A122 28 0 0 0 762 486 L762 462 Z" fill="url(#stoneRim)"/>
+    <ellipse cx="640" cy="462" rx="122" ry="26" fill="#dfd5c6" stroke="#9e9180" stroke-width="2"/>
+    <!-- Water surface -->
+    <ellipse cx="640" cy="462" rx="108" ry="20" fill="url(#water)"/>
+    <!-- Water ripples -->
+    <ellipse cx="640" cy="462" rx="76" ry="12" fill="none" stroke="#9ad2e6" stroke-width="1.5" opacity="0.55"/>
+    <ellipse cx="640" cy="462" rx="44" ry="7" fill="none" stroke="#c3e7f5" stroke-width="1.5" opacity="0.65"/>
+    <!-- Pedestal & upper bowl -->
+    <path d="M622 462 L627 408 L653 408 L658 462 Z" fill="url(#stoneRim)"/>
+    <path d="M594 398 Q640 422 686 398 Z" fill="#b7ab9a"/>
+    <ellipse cx="640" cy="398" rx="46" ry="9" fill="#e5dccd" stroke="#9d907e" stroke-width="1.5"/>
+    <ellipse cx="640" cy="398" rx="38" ry="6" fill="url(#water)"/>
+    <!-- Top finial & water arcs -->
+    <path d="M634 398 L637 374 L643 374 L646 398 Z" fill="#cfc3b2"/>
+    <circle cx="640" cy="370" r="5" fill="#e5dccd"/>
+    <!-- Soft water spray arcs -->
+    <path d="M640 366 Q618 352 606 396" fill="none" stroke="#d8f0fa" stroke-width="2" opacity="0.72"/>
+    <path d="M640 366 Q662 352 674 396" fill="none" stroke="#d8f0fa" stroke-width="2" opacity="0.72"/>
+    <path d="M602 400 Q580 424 576 458" fill="none" stroke="#c7e8f7" stroke-width="1.8" opacity="0.6"/>
+    <path d="M678 400 Q700 424 704 458" fill="none" stroke="#c7e8f7" stroke-width="1.8" opacity="0.6"/>
+  </g>
+
+  <!-- Left Foreground Villa Facade (in perspective) -->
+  <g id="left-facade">
+    <!-- Main stucco wall -->
+    <polygon points="0,42 375,204 375,428 0,580" fill="url(#wallShade)"/>
+    <!-- Sunlit edge cornice -->
+    <polygon points="0,34 385,200 375,212 0,56" fill="url(#roofDark)"/>
+    <!-- Roof tiles slope -->
+    <polygon points="0,0 394,196 385,202 0,34" fill="url(#roofWarm)"/>
+    <!-- Stone wainscot base -->
+    <polygon points="0,505 375,388 375,428 0,580" fill="#8b7d6e"/>
+    <!-- Recessed arched doorway -->
+    <path d="M210 472 L210 342 Q245 316 280 356 L280 448 Z" fill="#4a3e35"/>
+    <path d="M220 468 L220 350 Q246 330 272 362 L272 451 Z" fill="#6d503a"/>
+    <!-- Upper window + iron balcony -->
+    <polygon points="88,200 162,226 162,334 88,314" fill="#323d4d"/>
+    <polygon points="62,190 86,199 86,313 62,306" fill="#4a6e8e"/>
+    <polygon points="164,227 186,235 186,341 164,335" fill="#4a6e8e"/>
+    <polygon points="74,312 178,339 178,352 74,326" fill="#c7b296"/>
+    <!-- Balcony railings -->
+    <g stroke="#2a2d34" stroke-width="2.5">
+      <line x1="76" y1="286" x2="176" y2="313"/>
+      <line x1="76" y1="312" x2="176" y2="339"/>
+      <line x1="94" y1="291" x2="94" y2="317"/>
+      <line x1="118" y1="297" x2="118" y2="323"/>
+      <line x1="142" y1="304" x2="142" y2="330"/>
+      <line x1="164" y1="310" x2="164" y2="336"/>
+    </g>
+    <!-- Terracotta planter -->
+    <polygon points="304,412 342,402 336,442 310,450" fill="#b45b3a"/>
+    <ellipse cx="323" cy="402" rx="22" ry="14" fill="#4b6141"/>
+    <circle cx="316" cy="396" r="4" fill="#d96b6b"/>
+    <circle cx="332" cy="400" r="3.5" fill="#d96b6b"/>
+  </g>
+
+  <!-- Right Foreground Villa Facade (sunlit) -->
+  <g id="right-facade">
+    <!-- Main wall -->
+    <polygon points="900,204 1280,58 1280,586 900,428" fill="url(#wallRightShade)"/>
+    <!-- Roof overhang -->
+    <polygon points="890,200 1280,46 1280,68 900,214" fill="url(#roofDark)"/>
+    <polygon points="884,196 1280,0 1280,46 890,200" fill="url(#roofWarm)"/>
+    <!-- Stone base -->
+    <polygon points="900,388 1280,512 1280,586 900,428" fill="#998a7a"/>
+    <!-- Two arched ground openings -->
+    <path d="M965 446 L965 344 Q1000 310 1036 334 L1036 474 Z" fill="#453c34"/>
+    <path d="M1085 494 L1085 362 Q1132 322 1178 352 L1178 532 Z" fill="#3f3730"/>
+    <!-- Upper sunlit windows -->
+    <polygon points="1095,204 1172,178 1172,292 1095,312" fill="#334152"/>
+    <polygon points="1072,212 1093,205 1093,312 1072,318" fill="#567ea0"/>
+    <polygon points="1174,177 1198,169 1198,285 1174,291" fill="#567ea0"/>
+    <polygon points="1086,314 1184,289 1184,300 1086,326" fill="#e8d6bc"/>
+    <!-- Hanging lantern -->
+    <line x1="948" y1="274" x2="928" y2="274" stroke="#2f3238" stroke-width="3"/>
+    <polygon points="922,276 934,276 932,294 924,294" fill="#2f3238"/>
+    <rect x="925" y="280" width="6" height="10" fill="#ffe6a3"/>
+  </g>
+</svg>

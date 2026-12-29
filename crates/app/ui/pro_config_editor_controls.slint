@@ -1,35 +1,27 @@
-import { Slider, ComboBox, CheckBox } from "std-widgets.slint";
+import { ComboBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Pro } from "pro_config_model.slint";
 
-component SmallButton inherits Rectangle {
+component StepButton inherits Rectangle {
     in property <string> label;
     in property <string> symbol;
-    in property <color> tint: Theme.card-hover;
     in property <bool> enabled: true;
-    in property <bool> selected;
     callback clicked();
 
-    width: 28px;
-    height: 28px;
-    background: root.tint;
+    width: 24px;
+    height: 24px;
     border-radius: 6px;
-    border-width: focus.has-focus || root.selected ? 2px : 1px;
-    border-color: focus.has-focus || root.selected ? Theme.foreground
-        : touch.has-hover ? Theme.low-contrast : Theme.border;
-    opacity: root.enabled ? 1 : 0.45;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.foreground
+        : root.enabled && touch.has-hover ? Theme.low-contrast
+        : Theme.border;
+    background: root.enabled && touch.has-hover ? Theme.card-hover : Theme.background;
+    opacity: root.enabled ? 1.0 : 0.4;
+
     accessible-role: button;
     accessible-label: root.label;
     accessible-enabled: root.enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
-
-    Text {
-        text: root.symbol;
-        font-size: 16px;
-        color: Theme.foreground;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
 
     focus := FocusScope {
         enabled: root.enabled;
@@ -44,59 +36,224 @@ component SmallButton inherits Rectangle {
 
     touch := TouchArea {
         enabled: root.enabled;
-        mouse-cursor: pointer;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
+    }
+
+    Text {
+        text: root.symbol;
+        font-size: 14px;
+        font-weight: 600;
+        color: Theme.foreground;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component ThinSlider inherits Rectangle {
+    in property <string> label;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in property <float> value: 0;
+    in property <bool> enabled: true;
+    callback changed(float);
+
+    property <float> span: max(0.0001, root.maximum - root.minimum);
+    property <float> ratio: clamp((root.value - root.minimum) / self.span, 0, 1);
+
+    function apply-from-x(px: length) {
+        if (root.width > 12px) {
+            let t = clamp((px - 6px) / (root.width - 12px), 0, 1);
+            let raw = root.minimum + t * root.span;
+            let snapped = clamp(round(raw / root.step) * root.step, root.minimum, root.maximum);
+            root.changed(snapped);
+        }
+    }
+
+    height: 24px;
+    min-width: 56px;
+    horizontal-stretch: 1;
+    opacity: root.enabled ? 1.0 : 0.4;
+
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    accessible-value: "" + root.value;
+
+    // Trilho de fundo
+    Rectangle {
+        x: 6px;
+        y: (parent.height - 3px) / 2;
+        width: max(0px, parent.width - 12px);
+        height: 3px;
+        border-radius: 1.5px;
+        background: #ffffff28;
+
+        // Parte preenchida
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width * root.ratio;
+            height: parent.height;
+            border-radius: 1.5px;
+            background: root.enabled ? Theme.foreground : Theme.low-contrast;
+        }
+    }
+
+    // Bolinha branca
+    Rectangle {
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        x: (parent.width - 12px) * root.ratio;
+        y: (parent.height - 12px) / 2;
+        background: #ffffff;
+        border-width: focus.has-focus ? 2px : 1px;
+        border-color: focus.has-focus ? Theme.good : #00000055;
+    }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow || event.text == Key.DownArrow) {
+                root.changed(clamp(round((root.value - root.step) / root.step) * root.step, root.minimum, root.maximum));
+                return accept;
+            }
+            if (event.text == Key.RightArrow || event.text == Key.UpArrow) {
+                root.changed(clamp(round((root.value + root.step) / root.step) * root.step, root.minimum, root.maximum));
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                focus.focus();
+                root.apply-from-x(self.mouse-x);
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.apply-from-x(self.mouse-x);
+            }
+        }
     }
 }
 
 export component NumberField inherits VerticalLayout {
     in property <string> label;
     in property <int> field;
-    in property <float> minimum;
+    in property <float> minimum: 0;
     in property <float> maximum: 255;
     in property <float> step: 1;
     in property <bool> enabled: true;
     property <float> number: Pro.values[root.field];
 
-    function set-number(n: float) {
-        let next = clamp(round(n / root.step) * root.step, root.minimum, root.maximum);
-        if (next != root.number) { Pro.edit(root.field, next); }
+    function formatted(n: float) -> string {
+        return "" + (round(n * 100) / 100);
     }
 
-    changed number => { slider.value = root.number; }
-    spacing: 2px;
-    HorizontalLayout {
-        Text {
-            text: root.label;
-            color: root.enabled ? Theme.foreground : Theme.low-contrast;
-            font-size: 13px;
-            horizontal-stretch: 1;
-        }
-        Text {
-            text: round(root.number * 100) / 100;
-            color: Theme.low-contrast;
-            font-family: "Consolas";
+    function set-number(n: float) {
+        let next = clamp(round(n / root.step) * root.step, root.minimum, root.maximum);
+        if (next != root.number) {
+            Pro.edit(root.field, next);
         }
     }
-    HorizontalLayout {
-        spacing: 8px;
-        SmallButton {
-            label: "Diminuir " + root.label;
-            symbol: "−";
-            enabled: root.enabled && root.number > root.minimum;
-            clicked => { root.set-number(root.number - root.step); }
+
+    function commit-text() {
+        if (input.text.is-float()) {
+            root.set-number(input.text.to-float());
         }
-        slider := Slider {
-            accessible-label: root.label;
+        input.text = root.formatted(Pro.values[root.field]);
+    }
+
+    changed number => {
+        if (!input.has-focus) {
+            input.text = root.formatted(root.number);
+        }
+    }
+
+    spacing: 4px;
+
+    Text {
+        text: root.label;
+        color: root.enabled ? Theme.low-contrast : #ffffff4d;
+        font-size: 12px;
+        overflow: elide;
+    }
+
+    HorizontalLayout {
+        spacing: 5px;
+        alignment: stretch;
+
+        ThinSlider {
+            label: root.label;
             minimum: root.minimum;
             maximum: root.maximum;
             step: root.step;
             value: root.number;
             enabled: root.enabled;
-            horizontal-stretch: 1;
             changed(n) => { root.set-number(n); }
         }
-        SmallButton {
+
+        StepButton {
+            label: "Diminuir " + root.label;
+            symbol: "−";
+            enabled: root.enabled && root.number > root.minimum;
+            clicked => { root.set-number(root.number - root.step); }
+        }
+
+        // Caixa numérica editável; bloqueia PageUp/PageDown enquanto focada
+        FocusScope {
+            width: 44px;
+            height: 24px;
+            key-pressed(event) => {
+                if (input.has-focus && (event.text == Key.PageUp || event.text == Key.PageDown)) {
+                    return accept;
+                }
+                reject
+            }
+
+            Rectangle {
+                width: 44px;
+                height: 24px;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: input.has-focus ? Theme.foreground : Theme.border;
+                background: Theme.background;
+                opacity: root.enabled ? 1.0 : 0.4;
+
+                input := TextInput {
+                    x: 3px;
+                    width: parent.width - 6px;
+                    height: parent.height;
+                    text: root.formatted(root.number);
+                    enabled: root.enabled;
+                    single-line: true;
+                    font-family: "Consolas";
+                    font-size: 12px;
+                    color: Theme.foreground;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    accessible-label: "Valor de " + root.label;
+                    accepted => { root.commit-text(); }
+                    changed has-focus => {
+                        if (!self.has-focus) {
+                            root.commit-text();
+                        }
+                    }
+                }
+            }
+        }
+
+        StepButton {
             label: "Aumentar " + root.label;
             symbol: "+";
             enabled: root.enabled && root.number < root.maximum;
@@ -109,49 +266,403 @@ export component Choice inherits VerticalLayout {
     in property <string> label;
     in property <int> field;
     in property <[string]> options;
+    in property <bool> enabled: true;
     property <int> index: Pro.values[root.field];
     changed index => { choices.current-index = root.index; }
-    spacing: 5px;
+    spacing: 4px;
 
-    Text { text: root.label; color: Theme.low-contrast; font-size: 13px; }
+    Text {
+        text: root.label;
+        color: root.enabled ? Theme.low-contrast : #ffffff4d;
+        font-size: 12px;
+        overflow: elide;
+    }
     choices := ComboBox {
+        height: 30px;
         accessible-label: root.label;
         model: root.options;
         current-index: root.index;
+        enabled: root.enabled;
         selected(_) => {
-            if (self.current-index != root.index) { Pro.edit(root.field, self.current-index); }
+            if (self.current-index != root.index) {
+                Pro.edit(root.field, self.current-index);
+            }
         }
     }
 }
 
-export component Toggle inherits CheckBox {
+export component Toggle inherits Rectangle {
+    in property <string> text;
     in property <int> field;
+    in property <bool> enabled: true;
     property <bool> selected: Pro.values[root.field] != 0;
-    changed selected => { root.checked = root.selected; }
-    checked: root.selected;
-    toggled => {
-        if (self.checked != root.selected) { Pro.edit(root.field, self.checked ? 1 : 0); }
+
+    function flip() {
+        if (root.enabled) {
+            Pro.edit(root.field, root.selected ? 0 : 1);
+        }
+    }
+
+    height: 28px;
+    border-radius: 6px;
+    border-width: focus.has-focus ? 1px : 0px;
+    border-color: Theme.low-contrast;
+    opacity: root.enabled ? 1.0 : 0.4;
+
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.flip(); }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.flip();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.flip(); }
+    }
+
+    HorizontalLayout {
+        spacing: 7px;
+        alignment: start;
+
+        Rectangle {
+            width: 32px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 9px;
+            background: root.selected ? Theme.good : #353539;
+            border-width: 1px;
+            border-color: root.selected ? Theme.good : Theme.border;
+            animate background { duration: 150ms; easing: ease-out; }
+
+            Rectangle {
+                width: 12px;
+                height: 12px;
+                border-radius: 6px;
+                x: root.selected ? 17px : 3px;
+                y: 3px;
+                background: #ffffff;
+                animate x { duration: 150ms; easing: ease-out; }
+            }
+        }
+
+        Text {
+            text: root.text;
+            font-size: 12px;
+            color: touch.has-hover && root.enabled ? Theme.foreground : Theme.low-contrast;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
 }
 
-export component Palette inherits HorizontalLayout {
-    spacing: 8px;
-    alignment: start;
-    for item in [
-        { name: "Amarelo", r: 255, g: 255, b: 0 },
-        { name: "Vermelho", r: 255, g: 0, b: 0 },
-        { name: "Rosa", r: 255, g: 64, b: 160 },
-        { name: "Azul", r: 0, g: 100, b: 255 },
-        { name: "Ciano", r: 0, g: 255, b: 255 },
-        { name: "Verde", r: 0, g: 255, b: 0 },
-    ]: SmallButton {
-        label: item.name;
-        tint: rgb(item.r, item.g, item.b);
-        selected: Pro.values[5] == item.r && Pro.values[6] == item.g && Pro.values[7] == item.b;
-        clicked => {
-            Pro.edit(5, item.r);
-            Pro.edit(6, item.g);
-            Pro.edit(7, item.b);
+component SwatchDot inherits Rectangle {
+    in property <string> label;
+    in property <color> tint;
+    in property <bool> rainbow;
+    in property <bool> selected;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    width: 22px;
+    height: 22px;
+    border-radius: 11px;
+    border-width: root.selected || focus.has-focus ? 2px : 0px;
+    border-color: Theme.foreground;
+    opacity: root.enabled ? 1.0 : 0.35;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    Rectangle {
+        x: 3px;
+        y: 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: #ffffff33;
+        background: root.rainbow
+            ? @linear-gradient(135deg, #ff3b30 0%, #ffcc00 25%, #34c759 50%, #00c7be 72%, #007aff 88%, #af52de 100%)
+            : root.tint;
+    }
+}
+
+export component ColorPicker inherits VerticalLayout {
+    in property <string> label;
+    in property <int> r-field;
+    in property <int> g-field;
+    in property <int> b-field;
+    in property <bool> include-bw;
+    in property <bool> enabled: true;
+
+    property <bool> custom-open;
+    property <int> r: round(Pro.values[root.r-field]);
+    property <int> g: round(Pro.values[root.g-field]);
+    property <int> b: round(Pro.values[root.b-field]);
+
+    property <bool> is-preset:
+        (root.include-bw && ((root.r == 0 && root.g == 0 && root.b == 0) || (root.r == 255 && root.g == 255 && root.b == 255)))
+        || (root.r == 255 && root.g == 255 && root.b == 0)
+        || (root.r == 255 && root.g == 0 && root.b == 0)
+        || (root.r == 255 && root.g == 0 && root.b == 255)
+        || (root.r == 0 && root.g == 100 && root.b == 255)
+        || (root.r == 0 && root.g == 255 && root.b == 255)
+        || (root.r == 0 && root.g == 255 && root.b == 0);
+
+    function pick(rv: int, gv: int, bv: int) {
+        Pro.edit(root.r-field, rv);
+        Pro.edit(root.g-field, gv);
+        Pro.edit(root.b-field, bv);
+    }
+
+    spacing: 4px;
+
+    Text {
+        text: root.label;
+        color: root.enabled ? Theme.low-contrast : #ffffff4d;
+        font-size: 12px;
+    }
+
+    HorizontalLayout {
+        spacing: 5px;
+        alignment: start;
+
+        if root.include-bw: SwatchDot {
+            label: root.label + ": Preto";
+            tint: #000000;
+            enabled: root.enabled;
+            selected: root.r == 0 && root.g == 0 && root.b == 0;
+            clicked => { root.pick(0, 0, 0); }
+        }
+        if root.include-bw: SwatchDot {
+            label: root.label + ": Branco";
+            tint: #ffffff;
+            enabled: root.enabled;
+            selected: root.r == 255 && root.g == 255 && root.b == 255;
+            clicked => { root.pick(255, 255, 255); }
+        }
+
+        for item in [
+            { name: "Amarelo", r: 255, g: 255, b: 0 },
+            { name: "Vermelho", r: 255, g: 0, b: 0 },
+            { name: "Magenta", r: 255, g: 0, b: 255 },
+            { name: "Azul", r: 0, g: 100, b: 255 },
+            { name: "Ciano", r: 0, g: 255, b: 255 },
+            { name: "Verde", r: 0, g: 255, b: 0 },
+        ]: SwatchDot {
+            label: root.label + ": " + item.name;
+            tint: rgb(item.r, item.g, item.b);
+            enabled: root.enabled;
+            selected: root.r == item.r && root.g == item.g && root.b == item.b;
+            clicked => { root.pick(item.r, item.g, item.b); }
+        }
+
+        SwatchDot {
+            label: root.label + ": Personalizada (RGB)";
+            rainbow: true;
+            enabled: root.enabled;
+            selected: !root.is-preset || root.custom-open;
+            clicked => { root.custom-open = !root.custom-open; }
+        }
+    }
+
+    if root.custom-open && root.enabled: Rectangle {
+        background: #141416cc;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        VerticalLayout {
+            padding: 8px;
+            spacing: 6px;
+            NumberField { label: "Vermelho (R)"; field: root.r-field; minimum: 0; maximum: 255; step: 1; enabled: root.enabled; }
+            NumberField { label: "Verde (G)"; field: root.g-field; minimum: 0; maximum: 255; step: 1; enabled: root.enabled; }
+            NumberField { label: "Azul (B)"; field: root.b-field; minimum: 0; maximum: 255; step: 1; enabled: root.enabled; }
+        }
+    }
+}
+
+export component PresetCard inherits Rectangle {
+    in property <string> title;
+    in property <int> preset-index;
+    in property <float> dot-x;
+    in property <float> dot-z;
+
+    property <bool> selected: round(Pro.values[17]) == root.preset-index;
+
+    height: 76px;
+    horizontal-stretch: 1;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.selected ? Theme.good
+        : focus.has-focus ? Theme.foreground
+        : touch.has-hover ? Theme.low-contrast
+        : Theme.border;
+    background: root.selected ? #05df7218
+        : touch.has-hover ? Theme.card-hover
+        : Theme.background;
+
+    accessible-role: button;
+    accessible-label: "Predefinição " + root.title;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { Pro.edit(17, root.preset-index); }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                Pro.edit(17, root.preset-index);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Pro.edit(17, root.preset-index); }
+    }
+
+    VerticalLayout {
+        padding: 6px;
+        spacing: 4px;
+        alignment: center;
+
+        // Mini plano de eixos
+        Rectangle {
+            height: 40px;
+            border-radius: 5px;
+            background: #141416;
+            border-width: 1px;
+            border-color: #ffffff18;
+
+            // Eixo vertical (X = 0 em (-2..2.5) => 2/4.5)
+            Rectangle {
+                x: 4px + (parent.width - 8px) * (2.0 / 4.5);
+                y: 4px;
+                width: 1px;
+                height: parent.height - 8px;
+                background: #ffffff35;
+            }
+            // Eixo horizontal (Z = 0 em (-2..2) => 0.5)
+            Rectangle {
+                x: 4px;
+                y: parent.height / 2;
+                width: parent.width - 8px;
+                height: 1px;
+                background: #ffffff35;
+            }
+            // Ponto da predefinição
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: root.selected ? Theme.good : Theme.foreground;
+                x: 4px + (parent.width - 8px) * clamp((root.dot-x + 2.0) / 4.5, 0, 1) - 4px;
+                y: 4px + (parent.height - 8px) * clamp((2.0 - root.dot-z) / 4.0, 0, 1) - 4px;
+            }
+        }
+
+        Text {
+            text: root.title;
+            font-size: 12px;
+            font-weight: root.selected ? 600 : 400;
+            color: root.selected ? Theme.foreground : Theme.low-contrast;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component HandToggle inherits VerticalLayout {
+    spacing: 4px;
+    property <bool> left-hand: Pro.values[22] != 0;
+
+    Text {
+        text: "Mão da arma";
+        font-size: 12px;
+        color: Theme.low-contrast;
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+
+        for item[i] in ["Direita", "Esquerda"]: Rectangle {
+            property <bool> active: root.left-hand == (i == 1);
+            height: 30px;
+            horizontal-stretch: 1;
+            border-radius: 7px;
+            border-width: 1px;
+            border-color: self.active ? Theme.good
+                : hf.has-focus ? Theme.foreground
+                : ht.has-hover ? Theme.low-contrast
+                : Theme.border;
+            background: self.active ? #05df721c
+                : ht.has-hover ? Theme.card-hover
+                : Theme.background;
+
+            accessible-role: button;
+            accessible-label: "Mão da arma: " + item;
+            accessible-checkable: true;
+            accessible-checked: self.active;
+            accessible-action-default => { Pro.edit(22, i); }
+
+            hf := FocusScope {
+                key-pressed(event) => {
+                    if (event.text == Key.Return || event.text == Key.Space) {
+                        Pro.edit(22, i);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+
+            ht := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Pro.edit(22, i); }
+            }
+
+            Text {
+                text: item;
+                font-size: 12px;
+                font-weight: parent.active ? 600 : 400;
+                color: parent.active ? Theme.foreground : Theme.low-contrast;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
         }
     }
 }
