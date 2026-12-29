@@ -99,8 +99,6 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
     ui.show()?;
     if launch.background {
         ui.window().set_minimized(true);
-    } else {
-        ui.invoke_community_screen_opened(ui.global::<Nav>().get_current());
     }
 
     let weak = ui.as_weak();
