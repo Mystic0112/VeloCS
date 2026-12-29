@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" width="640" height="420">
+  <defs>
+    <!-- Gunmetal receiver gradients -->
+    <linearGradient id="metalTop" x1="0" y1="0" x2="1" y2="0.6">
+      <stop offset="0%" stop-color="#6b7585"/>
+      <stop offset="45%" stop-color="#4c5563"/>
+      <stop offset="100%" stop-color="#2c323c"/>
+    </linearGradient>
+    <linearGradient id="metalSide" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3c4450"/>
+      <stop offset="55%" stop-color="#262c35"/>
+      <stop offset="100%" stop-color="#171b22"/>
+    </linearGradient>
+    <linearGradient id="metalDark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#222730"/>
+      <stop offset="100%" stop-color="#101318"/>
+    </linearGradient>
+    <linearGradient id="tanPolymer" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#b99c74"/>
+      <stop offset="55%" stop-color="#947956"/>
+      <stop offset="100%" stop-color="#69543a"/>
+    </linearGradient>
+    <linearGradient id="barrel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7c8798"/>
+      <stop offset="40%" stop-color="#39404b"/>
+      <stop offset="100%" stop-color="#1a1e24"/>
+    </linearGradient>
+    <linearGradient id="glove" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3c424d"/>
+      <stop offset="60%" stop-color="#252932"/>
+      <stop offset="100%" stop-color="#16191f"/>
+    </linearGradient>
+    <linearGradient id="sleeve" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#48505c"/>
+      <stop offset="100%" stop-color="#232830"/>
+    </linearGradient>
+    <linearGradient id="highlightEdge" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#cfd8e6" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#cfd8e6" stop-opacity="0.1"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Support arm & sleeve (left hand holding handguard) -->
+  <g id="support-arm">
+    <path d="M40 420 L150 218 L216 254 L152 420 Z" fill="url(#sleeve)"/>
+    <path d="M150 218 L178 232 L112 420 L74 420 Z" fill="#57606e" opacity="0.35"/>
+    <!-- Tactical glove wrapping handguard -->
+    <path d="M138 228 Q162 184 202 198 L228 234 Q216 270 176 268 L142 250 Z" fill="url(#glove)"/>
+    <!-- Knuckle guard & fingers -->
+    <path d="M156 206 L194 216 L186 232 L148 222 Z" fill="#4f5765"/>
+    <path d="M174 226 L216 236 L210 250 L168 240 Z" fill="#323842" stroke="#181c22" stroke-width="1.5"/>
+    <path d="M166 242 L206 252 L198 264 L160 254 Z" fill="#2a2f38" stroke="#181c22" stroke-width="1.5"/>
+  </g>
+
+  <!-- Muzzle brake & front barrel -->
+  <g id="muzzle">
+    <polygon points="18,32 42,20 74,40 62,56 20,42" fill="url(#barrel)"/>
+    <polygon points="24,28 34,24 44,32 34,36" fill="#181c22"/>
+    <polygon points="40,36 50,31 60,40 50,45" fill="#181c22"/>
+    <!-- Gas block & front sight post -->
+    <polygon points="70,40 108,58 100,76 62,56" fill="url(#metalDark)"/>
+    <polygon points="88,48 98,18 112,24 106,58" fill="url(#metalSide)"/>
+    <polygon points="98,18 106,21 102,48 94,45" fill="#7c8798" opacity="0.6"/>
+  </g>
+
+  <!-- Main Rifle Silhouette (Receiver + Handguard + Stock) -->
+  <g id="rifle-body">
+    <!-- Under-barrel shadow & lower receiver -->
+    <polygon points="94,70 256,144 374,218 524,334 640,394 640,420 340,420 274,288 188,210 88,108" fill="url(#metalDark)"/>
+
+    <!-- Vented Handguard (left side in tan polymer) -->
+    <polygon points="96,62 248,132 238,188 92,106" fill="url(#tanPolymer)"/>
+    <!-- Handguard top rail -->
+    <polygon points="96,62 128,48 278,120 248,132" fill="url(#metalTop)"/>
+    <!-- Cooling vents along handguard -->
+    <g fill="#232830" stroke="#53422e" stroke-width="1">
+      <polygon points="118,86 138,96 136,114 116,104"/>
+      <polygon points="148,101 168,111 166,130 146,120"/>
+      <polygon points="178,116 198,126 196,146 176,136"/>
+      <polygon points="208,131 228,141 226,162 206,152"/>
+    </g>
+
+    <!-- Upper Receiver (metallic bevels) -->
+    <polygon points="248,132 282,118 468,224 416,246" fill="url(#metalTop)"/>
+    <polygon points="248,132 416,246 404,316 238,188" fill="url(#metalSide)"/>
+
+    <!-- Ejection port & bolt carrier -->
+    <polygon points="292,174 372,226 368,252 288,198" fill="#171b22" stroke="#586272" stroke-width="1.5"/>
+    <polygon points="300,184 360,224 358,238 298,198" fill="#636d7c"/>
+    <line x1="306" y1="194" x2="352" y2="224" stroke="#2c323c" stroke-width="2"/>
+
+    <!-- Top Picatinny Rail notches -->
+    <g fill="#1c2028" opacity="0.72">
+      <polygon points="136,56 146,52 154,56 144,60"/>
+      <polygon points="158,66 168,62 176,66 166,70"/>
+      <polygon points="180,76 190,72 198,76 188,80"/>
+      <polygon points="202,86 212,82 220,86 210,90"/>
+      <polygon points="224,97 234,93 242,97 232,101"/>
+      <polygon points="274,124 286,119 294,124 282,129"/>
+      <polygon points="300,138 312,133 320,138 308,143"/>
+      <polygon points="326,152 338,147 346,152 334,157"/>
+      <polygon points="352,166 364,161 372,166 360,171"/>
+    </g>
+
+    <!-- Low-profile compact iron/reflex rear sight -->
+    <polygon points="356,162 392,146 436,174 402,192" fill="url(#metalTop)"/>
+    <polygon points="356,162 402,192 398,214 352,182" fill="url(#metalDark)"/>
+    <ellipse cx="398" cy="176" rx="14" ry="10" fill="#1b2430" stroke="#5f6a7a" stroke-width="2"/>
+    <ellipse cx="398" cy="176" rx="10" ry="7" fill="#3a6b8c" opacity="0.35"/>
+
+    <!-- Curved Magazine -->
+    <path d="M276 238 L334 276 L310 388 L250 342 Z" fill="url(#metalSide)" stroke="#15191f" stroke-width="2"/>
+    <path d="M294 252 L316 266 L296 364 L274 348 Z" fill="#3e4652" opacity="0.5"/>
+
+    <!-- Rear Stock & Cheek Rest -->
+    <polygon points="416,246 472,222 640,336 640,420 518,420 404,316" fill="url(#tanPolymer)"/>
+    <polygon points="416,246 472,222 640,336 610,356 416,264" fill="#c9ad86" opacity="0.65"/>
+    <polygon points="404,316 518,420 426,420 374,344" fill="#21262e"/>
+
+    <!-- Crisp Specular Rim Highlights -->
+    <polyline points="96,62 248,132 416,246 610,356" fill="none" stroke="url(#highlightEdge)" stroke-width="2.5"/>
+    <polyline points="128,48 282,118 472,222" fill="none" stroke="#dce5f2" stroke-width="1.6" opacity="0.5"/>
+  </g>
+
+  <!-- Right trigger hand / grip shadow at bottom right -->
+  <path d="M402 332 Q444 316 488 352 L530 420 L404 420 Z" fill="url(#glove)"/>
+  <path d="M424 344 Q456 336 484 366" fill="none" stroke="#555e6d" stroke-width="3" opacity="0.5"/>
+</svg>

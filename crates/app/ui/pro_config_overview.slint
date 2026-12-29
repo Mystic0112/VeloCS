@@ -1,0 +1,676 @@
+import { ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Button } from "components.slint";
+import { Pro, ProfileItem } from "pro_config_model.slint";
+import { Categories, DashedBorder, Glyph, IconButton, ProfileAvatar } from "pro_config_shared.slint";
+
+component ProfileBar inherits VerticalLayout {
+    spacing: 6px;
+
+    Text {
+        text: "Perfis";
+        color: Theme.foreground;
+        font-size: 14px;
+        font-weight: 600;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        height: 40px;
+        alignment: start;
+
+        ScrollView {
+            width: min(max(0px, root.width - 48px), Pro.profiles.length * 46px);
+            height: 40px;
+            content-height: 40px;
+            content-width: Pro.profiles.length * 46px;
+
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+
+                for profile[i] in Pro.profiles: Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    border-width: pfocus.has-focus ? 1px : 0px;
+                    border-color: Theme.low-contrast;
+
+                    accessible-role: button;
+                    accessible-label: "Ativar perfil " + profile.name;
+                    accessible-checkable: true;
+                    accessible-checked: profile.active;
+                    accessible-action-default => { Pro.activate(i); }
+
+                    pfocus := FocusScope {
+                        key-pressed(event) => {
+                            if (event.text == Key.Return || event.text == Key.Space) {
+                                Pro.activate(i);
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Pro.activate(i); }
+                    }
+
+                    ProfileAvatar {
+                        x: 1px;
+                        y: 1px;
+                        size: 38px;
+                        initials: profile.initials;
+                        tint: profile.tint;
+                        active: profile.active;
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            width: 38px;
+            height: 38px;
+            y: 1px;
+            border-radius: 19px;
+            border-width: 1px;
+            border-color: add-focus.has-focus ? Theme.foreground : Theme.border;
+            background: add-touch.has-hover ? Theme.card-hover : Theme.card;
+
+            accessible-role: button;
+            accessible-label: "Criar perfil";
+            accessible-action-default => { Pro.create(); }
+
+            add-focus := FocusScope {
+                key-pressed(event) => {
+                    if (event.text == Key.Return || event.text == Key.Space) {
+                        Pro.create();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+
+            add-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Pro.create(); }
+            }
+
+            Text {
+                text: "+";
+                font-size: 18px;
+                font-weight: 500;
+                color: Theme.foreground;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+component MyConfigHeader inherits Rectangle {
+    height: 36px;
+    property <bool> renaming;
+    property <bool> confirming;
+    property <[ProfileItem]> profiles: Pro.profiles;
+    changed profiles => {
+        self.renaming = false;
+        self.confirming = false;
+    }
+
+    if !root.renaming && !root.confirming: HorizontalLayout {
+        spacing: 10px;
+        alignment: stretch;
+
+        Text {
+            text: "Minha configuração";
+            font-size: 15px;
+            font-weight: 600;
+            color: Theme.foreground;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            width: 1px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            background: Theme.border;
+        }
+
+        Text {
+            text: Pro.name;
+            font-size: 14px;
+            font-weight: 500;
+            color: Theme.low-contrast;
+            overflow: elide;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: end;
+
+            IconButton {
+                icon: "\u{e70f}";
+                label: "Renomear perfil";
+                clicked => { root.renaming = true; }
+            }
+
+            IconButton {
+                icon: "\u{e74d}";
+                label: "Apagar perfil";
+                danger: true;
+                enabled: Pro.profiles.length > 1;
+                clicked => { root.confirming = true; }
+            }
+        }
+    }
+
+    if root.renaming: HorizontalLayout {
+        spacing: 6px;
+        name-edit := LineEdit {
+            text: Pro.name;
+            accessible-label: "Nome do perfil";
+            horizontal-stretch: 1;
+            min-width: 0px;
+            init => { self.focus(); }
+            accepted => {
+                if (self.text != "") {
+                    Pro.rename(self.text);
+                    root.renaming = false;
+                }
+            }
+        }
+        Button {
+            text: "Salvar";
+            height: 32px;
+            enabled: name-edit.text != "";
+            clicked => {
+                Pro.rename(name-edit.text);
+                root.renaming = false;
+            }
+        }
+        IconButton {
+            icon: "\u{e711}";
+            label: "Cancelar renomeação";
+            clicked => { root.renaming = false; }
+        }
+    }
+
+    if root.confirming: HorizontalLayout {
+        spacing: 8px;
+        Text {
+            text: "Apagar \"" + Pro.name + "\"?";
+            color: Theme.foreground;
+            font-size: 13px;
+            overflow: elide;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+        Button {
+            text: "Cancelar";
+            height: 32px;
+            clicked => { root.confirming = false; }
+        }
+        Button {
+            text: "Confirmar";
+            height: 32px;
+            border-color: Theme.bad;
+            accessible-label: "Confirmar exclusão";
+            clicked => {
+                root.confirming = false;
+                Pro.remove();
+            }
+        }
+    }
+}
+
+component MyConfigRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> origin;
+    in property <bool> flash;
+    callback clicked();
+
+    property <bool> has-data: root.origin != "" && root.origin != "Padrão do jogo";
+
+    border-radius: 8px;
+    background: root.flash ? #05df7230
+        : touch.has-hover ? Theme.card-hover
+        : transparent;
+    border-width: focus.has-focus ? 1px : 0px;
+    border-color: Theme.low-contrast;
+    animate background { duration: 200ms; easing: ease-out; }
+
+    accessible-role: button;
+    accessible-label: "Ver " + root.title + ", " + root.origin;
+    accessible-action-default => { root.clicked(); }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            width: 132px;
+            spacing: 10px;
+            opacity: root.has-data || touch.has-hover ? 1.0 : 0.48;
+
+            Glyph {
+                text: root.icon;
+                width: 18px;
+                color: root.has-data ? Theme.foreground : Theme.low-contrast;
+            }
+            Text {
+                text: root.title;
+                color: Theme.foreground;
+                font-weight: 500;
+                overflow: elide;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
+
+        Rectangle {
+            width: 1px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            background: Theme.border;
+            opacity: 0.7;
+        }
+
+        Text {
+            text: root.origin;
+            color: root.has-data ? Theme.low-contrast : #ffffff55;
+            overflow: elide;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component SourceDashedCard inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <bool> available;
+    out property <bool> hovered: root.available && touch.has-hover;
+    callback clicked();
+
+    border-radius: 8px;
+    background: root.available && touch.has-hover ? #05df7216 : transparent;
+    opacity: root.available ? 1.0 : 0.42;
+    animate background { duration: 150ms; easing: ease-out; }
+
+    accessible-role: button;
+    accessible-label: root.available ? "Copiar " + root.title : root.title + ", sem dados";
+    accessible-enabled: root.available;
+    accessible-action-default => {
+        if (root.available) { root.clicked(); }
+    }
+
+    DashedBorder {
+        width: parent.width;
+        height: parent.height;
+        stroke: focus.has-focus ? Theme.foreground
+            : root.available && touch.has-hover ? Theme.good
+            : Theme.border;
+    }
+
+    focus := FocusScope {
+        enabled: root.available;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.available;
+        mouse-cursor: root.available ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+
+        Glyph {
+            text: root.icon;
+            width: 18px;
+            color: root.available && touch.has-hover ? Theme.good : Theme.low-contrast;
+        }
+        Text {
+            text: root.title;
+            color: Theme.foreground;
+            font-weight: 500;
+            overflow: elide;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+        if !root.available: Text {
+            text: "Sem dados";
+            font-size: 12px;
+            color: Theme.low-contrast;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component Overview inherits VerticalLayout {
+    in property <bool> show-hint: true;
+    callback inspect(int);
+
+    // -2 = nenhum, -1 = todas, 0..6 = categoria específica
+    property <int> flash-index: -2;
+    property <bool> source-hovered;
+    property <bool> any-available: Pro.available[0] || Pro.available[1] || Pro.available[2]
+        || Pro.available[3] || Pro.available[4] || Pro.available[5] || Pro.available[6];
+
+    // Balanço sutil da seta "Role para baixo"
+    property <bool> bob-down;
+    property <length> bob-offset: root.bob-down ? 3px : 0px;
+    animate bob-offset { duration: 700ms; easing: ease-in-out; }
+
+    bob-timer := Timer {
+        interval: 750ms;
+        running: root.show-hint;
+        triggered => { root.bob-down = !root.bob-down; }
+    }
+
+    flash-timer := Timer {
+        interval: 220ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.flash-index = -2;
+        }
+    }
+
+    function trigger-flash(index: int) {
+        root.flash-index = index;
+        flash-timer.restart();
+    }
+
+    spacing: 12px;
+
+    ProfileBar { }
+
+    // Container centralizado para os dois painéis e a seta central
+    Rectangle {
+        vertical-stretch: 1;
+        min-height: 280px;
+
+        property <length> pair-width: min(self.width, 1020px);
+
+        HorizontalLayout {
+            x: (parent.width - parent.pair-width) / 2;
+            width: parent.pair-width;
+            height: parent.height;
+            spacing: 12px;
+
+            // Painel esquerdo (~440px base, cresce proporcionalmente)
+            Rectangle {
+                horizontal-stretch: 44;
+                min-width: 240px;
+                background: Theme.card;
+                border-radius: Theme.radius;
+                border-width: 1px;
+                border-color: Theme.border;
+
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 6px;
+
+                    MyConfigHeader { }
+
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.border;
+                    }
+
+                    VerticalLayout {
+                        spacing: 4px;
+                        vertical-stretch: 1;
+
+                        for category[i] in Categories.items: MyConfigRow {
+                            vertical-stretch: 1;
+                            min-height: 28px;
+                            icon: category.icon;
+                            title: category.title;
+                            origin: Pro.origins[i];
+                            flash: root.flash-index == i || (root.flash-index == -1 && Pro.available[i]);
+                            clicked => { root.inspect(i); }
+                        }
+                    }
+                }
+            }
+
+            // Seta redonda central "←"
+            Rectangle {
+                width: 48px;
+                horizontal-stretch: 0;
+
+                arrow-btn := Rectangle {
+                    width: 42px;
+                    height: 42px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 21px;
+                    border-width: 1px;
+                    property <bool> highlight: root.any-available && (root.source-hovered || arrow-touch.has-hover);
+                    border-color: arrow-focus.has-focus ? Theme.foreground
+                        : self.highlight ? Theme.good
+                        : Theme.border;
+                    background: self.highlight ? #05df7222 : Theme.card;
+                    opacity: root.any-available ? 1.0 : 0.4;
+                    animate background { duration: 150ms; easing: ease-out; }
+                    animate border-color { duration: 150ms; easing: ease-out; }
+
+                    accessible-role: button;
+                    accessible-label: "Copiar todas as categorias disponíveis";
+                    accessible-enabled: root.any-available;
+                    accessible-action-default => {
+                        if (root.any-available) {
+                            Pro.copy-category(-1);
+                            root.trigger-flash(-1);
+                        }
+                    }
+
+                    arrow-focus := FocusScope {
+                        enabled: root.any-available;
+                        key-pressed(event) => {
+                            if (event.text == Key.Return || event.text == Key.Space) {
+                                Pro.copy-category(-1);
+                                root.trigger-flash(-1);
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+
+                    arrow-touch := TouchArea {
+                        enabled: root.any-available;
+                        mouse-cursor: root.any-available ? pointer : default;
+                        clicked => {
+                            Pro.copy-category(-1);
+                            root.trigger-flash(-1);
+                        }
+                    }
+
+                    Text {
+                        text: "←";
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: arrow-btn.highlight ? Theme.good : Theme.foreground;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        animate color { duration: 150ms; easing: ease-out; }
+                    }
+                }
+            }
+
+            // Painel direito (~320px base, seletor de jogador + 7 cartões tracejados)
+            Rectangle {
+                horizontal-stretch: 32;
+                min-width: 210px;
+                background: Theme.card;
+                border-radius: Theme.radius;
+                border-width: 1px;
+                border-color: Theme.border;
+
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+
+                    ComboBox {
+                        height: 36px;
+                        model: Pro.players;
+                        current-index: Pro.player;
+                        accessible-label: "Jogador";
+                        selected(_) => { Pro.select-player(self.current-index); }
+                    }
+
+                    VerticalLayout {
+                        spacing: 6px;
+                        vertical-stretch: 1;
+
+                        // 7 cartões explícitos para rastrear hover em qualquer um sem perder reatividade
+                        c0 := SourceDashedCard {
+                            vertical-stretch: 1;
+                            min-height: 28px;
+                            icon: Categories.items[0].icon;
+                            title: Categories.items[0].title;
+                            available: Pro.available[0];
+                            changed hovered => { root.source-hovered = c0.hovered || c1.hovered || c2.hovered || c3.hovered || c4.hovered || c5.hovered || c6.hovered; }
+                            clicked => { Pro.copy-category(0); root.trigger-flash(0); }
+                        }
+                        c1 := SourceDashedCard {
+                            vertical-stretch: 1;
+                            min-height: 28px;
+                            icon: Categories.items[1].icon;
+                            title: Categories.items[1].title;
+                            available: Pro.available[1];
+                            changed hovered => { root.source-hovered = c0.hovered || c1.hovered || c2.hovered || c3.hovered || c4.hovered || c5.hovered || c6.hovered; }
+                            clicked => { Pro.copy-category(1); root.trigger-flash(1); }
+                        }
+                        c2 := SourceDashedCard {
+                            vertical-stretch: 1;
+                            min-height: 28px;
+                            icon: Categories.items[2].icon;
+                            title: Categories.items[2].title;
+                            available: Pro.available[2];
+                            changed hovered => { root.source-hovered = c0.hovered || c1.hovered || c2.hovered || c3.hovered || c4.hovered || c5.hovered || c6.hovered; }
+                            clicked => { Pro.copy-category(2); root.trigger-flash(2); }
+                        }
+                        c3 := SourceDashedCard {
+                            vertical-stretch: 1;
+                            min-height: 28px;
+                            icon: Categories.items[3].icon;
+                            title: Categories.items[3].title;
+                            available: Pro.available[3];
+                            changed hovered => { root.source-hovered = c0.hovered || c1.hovered || c2.hovered || c3.hovered || c4.hovered || c5.hovered || c6.hovered; }
+                            clicked => { Pro.copy-category(3); root.trigger-flash(3); }
+                        }
+                        c4 := SourceDashedCard {
+                            vertical-stretch: 1;
+                            min-height: 28px;
+                            icon: Categories.items[4].icon;
+                            title: Categories.items[4].title;
+                            available: Pro.available[4];
+                            changed hovered => { root.source-hovered = c0.hovered || c1.hovered || c2.hovered || c3.hovered || c4.hovered || c5.hovered || c6.hovered; }
+                            clicked => { Pro.copy-category(4); root.trigger-flash(4); }
+                        }
+                        c5 := SourceDashedCard {
+                            vertical-stretch: 1;
+                            min-height: 28px;
+                            icon: Categories.items[5].icon;
+                            title: Categories.items[5].title;
+                            available: Pro.available[5];
+                            changed hovered => { root.source-hovered = c0.hovered || c1.hovered || c2.hovered || c3.hovered || c4.hovered || c5.hovered || c6.hovered; }
+                            clicked => { Pro.copy-category(5); root.trigger-flash(5); }
+                        }
+                        c6 := SourceDashedCard {
+                            vertical-stretch: 1;
+                            min-height: 28px;
+                            icon: Categories.items[6].icon;
+                            title: Categories.items[6].title;
+                            available: Pro.available[6];
+                            changed hovered => { root.source-hovered = c0.hovered || c1.hovered || c2.hovered || c3.hovered || c4.hovered || c5.hovered || c6.hovered; }
+                            clicked => { Pro.copy-category(6); root.trigger-flash(6); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Rodapé: "Role para baixo" centralizado com seta balançando + nota
+    VerticalLayout {
+        spacing: 2px;
+        alignment: center;
+
+        Rectangle {
+            height: 28px;
+            opacity: root.show-hint ? 1.0 : 0.0;
+            animate opacity { duration: 200ms; }
+
+            hint-touch := TouchArea {
+                enabled: root.show-hint;
+                mouse-cursor: pointer;
+                clicked => { root.inspect(Pro.category); }
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+
+                Text {
+                    text: "Role para baixo";
+                    font-size: 13px;
+                    font-weight: 500;
+                    color: hint-touch.has-hover ? Theme.foreground : Theme.low-contrast;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    width: 14px;
+                    height: 24px;
+                    Text {
+                        text: "↓";
+                        y: 3px + root.bob-offset;
+                        font-size: 14px;
+                        color: hint-touch.has-hover ? Theme.foreground : Theme.low-contrast;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+
+        Text {
+            text: "O perfil ainda não é aplicado ao CS2.";
+            font-size: 12px;
+            color: #ffffff66;
+            horizontal-alignment: center;
+        }
+    }
+}

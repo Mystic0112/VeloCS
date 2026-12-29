@@ -1,13 +1,162 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Pro } from "pro_config_model.slint";
-import { NumberField, Choice, Toggle, Palette } from "pro_config_editor_controls.slint";
+import { Choice, ColorPicker, HandToggle, NumberField, PresetCard, Toggle } from "pro_config_editor_controls.slint";
 import { Preview } from "pro_config_editor_preview.slint";
 
-component AimControls inherits VerticalLayout {
-    property <int> style: Pro.values[0];
+component AimControlsTwoCol inherits VerticalLayout {
+    property <int> style: round(Pro.values[0]);
     property <bool> outlined: Pro.values[8] > 0;
-    spacing: 12px;
+    property <bool> dynamic-enabled: self.style == 0 || self.style == 1 || self.style == 2 || self.style == 5 || self.style == 7;
+
+    spacing: 10px;
+    alignment: start;
+
+    // 1. Estilo | Tamanho
+    HorizontalLayout {
+        spacing: 12px;
+        Choice {
+            horizontal-stretch: 1;
+            label: "Estilo";
+            field: 0;
+            options: [
+                "Cruz dinâmica", "Círculo dinâmico", "Cruz dinâmica (legada)",
+                "Círculo estático", "Cruz estática", "Cruz estática (resposta ao tiro)",
+                "Só o ponto", "Quad dinâmico", "Quadrado estático", "Quad estático",
+            ];
+        }
+        NumberField {
+            horizontal-stretch: 1;
+            label: "Tamanho";
+            field: 1;
+            minimum: 0;
+            maximum: 100;
+            step: 1;
+        }
+    }
+
+    // 2. Espaçamento | Espessura
+    HorizontalLayout {
+        spacing: 12px;
+        NumberField {
+            horizontal-stretch: 1;
+            label: "Espaçamento";
+            field: 2;
+            minimum: -10;
+            maximum: 100;
+            step: 1;
+        }
+        NumberField {
+            horizontal-stretch: 1;
+            label: "Espessura";
+            field: 3;
+            minimum: 1;
+            maximum: 20;
+            step: 1;
+        }
+    }
+
+    // 3. Cor | Opacidade
+    HorizontalLayout {
+        spacing: 12px;
+        ColorPicker {
+            horizontal-stretch: 1;
+            label: "Cor";
+            r-field: 5;
+            g-field: 6;
+            b-field: 7;
+        }
+        NumberField {
+            horizontal-stretch: 1;
+            label: "Opacidade";
+            field: 4;
+            minimum: 0;
+            maximum: 255;
+            step: 1;
+        }
+    }
+
+    // 4. Contorno | Limite da variação dinâmica
+    HorizontalLayout {
+        spacing: 12px;
+        Choice {
+            horizontal-stretch: 1;
+            label: "Contorno";
+            field: 8;
+            options: ["Desligado", "Completo", "Só em cima e à esquerda"];
+        }
+        NumberField {
+            horizontal-stretch: 1;
+            label: "Limite da variação dinâmica";
+            field: 13;
+            minimum: 0;
+            maximum: 255;
+            step: 1;
+            enabled: root.dynamic-enabled;
+        }
+    }
+
+    // 5. Cor do contorno | Opacidade do contorno
+    HorizontalLayout {
+        spacing: 12px;
+        ColorPicker {
+            horizontal-stretch: 1;
+            label: "Cor do contorno";
+            r-field: 10;
+            g-field: 11;
+            b-field: 12;
+            include-bw: true;
+            enabled: root.outlined;
+        }
+        NumberField {
+            horizontal-stretch: 1;
+            label: "Opacidade do contorno";
+            field: 9;
+            minimum: 0;
+            maximum: 255;
+            step: 1;
+            enabled: root.outlined;
+        }
+    }
+
+    Rectangle { height: 1px; background: Theme.border; }
+
+    // 6. Três interruptores lado a lado
+    HorizontalLayout {
+        spacing: 12px;
+        Toggle { text: "Ponto central"; field: 14; horizontal-stretch: 1; }
+        Toggle { text: "Formato em T"; field: 15; horizontal-stretch: 1; }
+        Toggle { text: "Seguir recoil"; field: 16; horizontal-stretch: 1; }
+    }
+
+    // 7. Estilo 9: Tamanho do quad + Linha da mira de sniper
+    HorizontalLayout {
+        spacing: 12px;
+        if root.style == 9: NumberField {
+            horizontal-stretch: 1;
+            label: "Tamanho do quad";
+            field: 23;
+            minimum: 0;
+            maximum: 1;
+            step: 0.01;
+        }
+        NumberField {
+            horizontal-stretch: 1;
+            label: "Linha da mira de sniper";
+            field: 24;
+            minimum: 1;
+            maximum: 20;
+            step: 1;
+        }
+    }
+}
+
+component AimControlsOneCol inherits VerticalLayout {
+    property <int> style: round(Pro.values[0]);
+    property <bool> outlined: Pro.values[8] > 0;
+    property <bool> dynamic-enabled: self.style == 0 || self.style == 1 || self.style == 2 || self.style == 5 || self.style == 7;
+
+    spacing: 10px;
     alignment: start;
 
     Choice {
@@ -19,90 +168,130 @@ component AimControls inherits VerticalLayout {
             "Só o ponto", "Quad dinâmico", "Quadrado estático", "Quad estático",
         ];
     }
-    NumberField { label: "Tamanho"; field: 1; maximum: 20; step: 0.1; }
-    NumberField { label: "Espaçamento"; field: 2; minimum: -10; maximum: 10; step: 0.1; }
-    NumberField { label: "Espessura"; field: 3; maximum: 10; step: 0.1; }
-    if root.style == 0 || root.style == 1 || root.style == 2 || root.style == 7: NumberField {
+    NumberField { label: "Tamanho"; field: 1; minimum: 0; maximum: 100; step: 1; }
+    NumberField { label: "Espaçamento"; field: 2; minimum: -10; maximum: 100; step: 1; }
+    NumberField { label: "Espessura"; field: 3; minimum: 1; maximum: 20; step: 1; }
+    ColorPicker { label: "Cor"; r-field: 5; g-field: 6; b-field: 7; }
+    NumberField { label: "Opacidade"; field: 4; minimum: 0; maximum: 255; step: 1; }
+    Choice { label: "Contorno"; field: 8; options: ["Desligado", "Completo", "Só em cima e à esquerda"]; }
+    NumberField {
         label: "Limite da variação dinâmica";
         field: 13;
-        maximum: 30;
+        minimum: 0;
+        maximum: 255;
+        step: 1;
+        enabled: root.dynamic-enabled;
     }
+    ColorPicker {
+        label: "Cor do contorno";
+        r-field: 10;
+        g-field: 11;
+        b-field: 12;
+        include-bw: true;
+        enabled: root.outlined;
+    }
+    NumberField {
+        label: "Opacidade do contorno";
+        field: 9;
+        minimum: 0;
+        maximum: 255;
+        step: 1;
+        enabled: root.outlined;
+    }
+    Rectangle { height: 1px; background: Theme.border; }
     Toggle { text: "Ponto central"; field: 14; }
     Toggle { text: "Formato em T"; field: 15; }
     Toggle { text: "Seguir recoil"; field: 16; }
-    Rectangle { height: 1px; background: Theme.border; }
-    Text { text: "Cor da mira"; font-weight: 600; color: Theme.foreground; }
-    Palette { }
-    NumberField { label: "Opacidade"; field: 4; }
-    NumberField { label: "Vermelho (R)"; field: 5; }
-    NumberField { label: "Verde (G)"; field: 6; }
-    NumberField { label: "Azul (B)"; field: 7; }
-    Rectangle { height: 1px; background: Theme.border; }
-    Choice { label: "Contorno"; field: 8; options: ["Desligado", "Fino", "Grosso"]; }
-    NumberField { label: "Opacidade do contorno"; field: 9; enabled: root.outlined; }
-    NumberField { label: "Vermelho do contorno (R)"; field: 10; enabled: root.outlined; }
-    NumberField { label: "Verde do contorno (G)"; field: 11; enabled: root.outlined; }
-    NumberField { label: "Azul do contorno (B)"; field: 12; enabled: root.outlined; }
+    if root.style == 9: NumberField {
+        label: "Tamanho do quad";
+        field: 23;
+        minimum: 0;
+        maximum: 1;
+        step: 0.01;
+    }
+    NumberField { label: "Linha da mira de sniper"; field: 24; minimum: 1; maximum: 20; step: 1; }
 }
 
 component OffsetPad inherits Rectangle {
-    property <float> offset-x: clamp(Pro.values[20], -2.5, 2.5);
+    property <float> offset-x: clamp(Pro.values[20], -2, 2.5);
     property <float> offset-z: clamp(Pro.values[21], -2, 2);
-    height: 142px;
+
+    height: 156px;
     background: Theme.background;
-    border-radius: Theme.radius;
+    border-radius: 8px;
     border-width: 1px;
-    border-color: focus.has-focus ? Theme.low-contrast : Theme.border;
+    border-color: focus.has-focus ? Theme.foreground : Theme.border;
+
     accessible-role: groupbox;
     accessible-label: "Posição X e Z. Arraste ou use as setas.";
 
-    for i in 9: Rectangle {
-        x: 10px + (parent.width - 20px) * (i + 1) / 10;
+    // Grade vertical
+    for i in 8: Rectangle {
+        x: 10px + (parent.width - 20px) * (i + 1) / 9;
         y: 10px;
         width: 1px;
         height: parent.height - 20px;
-        background: i == 4 ? Theme.low-contrast : Theme.border;
+        background: #ffffff14;
     }
+    // Grade horizontal
     for i in 7: Rectangle {
         y: 10px + (parent.height - 20px) * (i + 1) / 8;
         x: 10px;
         height: 1px;
         width: parent.width - 20px;
-        background: i == 3 ? Theme.low-contrast : Theme.border;
+        background: #ffffff14;
     }
+    // Eixo X = 0
+    Rectangle {
+        x: 10px + (parent.width - 20px) * (2.0 / 4.5);
+        y: 10px;
+        width: 1px;
+        height: parent.height - 20px;
+        background: #ffffff44;
+    }
+    // Eixo Z = 0
+    Rectangle {
+        y: 10px + (parent.height - 20px) * 0.5;
+        x: 10px;
+        height: 1px;
+        width: parent.width - 20px;
+        background: #ffffff44;
+    }
+
+    // Ponto arrastável
     Rectangle {
         width: 14px;
         height: 14px;
         border-radius: 7px;
         background: Theme.good;
-        border-color: Theme.background;
+        border-color: #ffffff;
         border-width: 2px;
-        x: 3px + (parent.width - 20px) * (root.offset-x + 2.5) / 5;
-        y: 3px + (parent.height - 20px) * (2 - root.offset-z) / 4;
+        x: 3px + (parent.width - 20px) * ((root.offset-x + 2.0) / 4.5);
+        y: 3px + (parent.height - 20px) * ((2.0 - root.offset-z) / 4.0);
     }
 
     function drag() {
         if (root.width > 20px && root.height > 20px) {
-            Pro.position(
-                clamp(round(50 * (pad.mouse-x - 10px) / (root.width - 20px)) / 10 - 2.5, -2.5, 2.5),
-                clamp(2 - round(40 * (pad.mouse-y - 10px) / (root.height - 20px)) / 10, -2, 2)
-            );
+            let nx = clamp(round((45.0 * (pad.mouse-x - 10px) / (root.width - 20px)) - 20.0) / 10.0, -2.0, 2.5);
+            let nz = clamp(round(20.0 - 40.0 * (pad.mouse-y - 10px) / (root.height - 20px)) / 10.0, -2.0, 2.0);
+            Pro.position(nx, nz);
         }
     }
 
     focus := FocusScope {
         key-pressed(event) => {
             if (event.text == Key.LeftArrow || event.text == Key.RightArrow) {
-                Pro.position(clamp(root.offset-x + (event.text == Key.LeftArrow ? -0.1 : 0.1), -2.5, 2.5), root.offset-z);
+                Pro.position(clamp(round((root.offset-x + (event.text == Key.LeftArrow ? -0.1 : 0.1)) * 10) / 10, -2.0, 2.5), root.offset-z);
                 return accept;
             }
             if (event.text == Key.UpArrow || event.text == Key.DownArrow) {
-                Pro.position(root.offset-x, clamp(root.offset-z + (event.text == Key.UpArrow ? 0.1 : -0.1), -2, 2));
+                Pro.position(root.offset-x, clamp(round((root.offset-z + (event.text == Key.UpArrow ? 0.1 : -0.1)) * 10) / 10, -2.0, 2.0));
                 return accept;
             }
             reject
         }
     }
+
     pad := TouchArea {
         mouse-cursor: crosshair;
         pointer-event(event) => {
@@ -115,41 +304,119 @@ component OffsetPad inherits Rectangle {
     }
 }
 
-component ViewControls inherits VerticalLayout {
-    spacing: 12px;
-    alignment: start;
-    Choice { label: "Predefinição"; field: 17; options: ["Personalizado", "Área de trabalho", "Sofá", "Clássico"]; }
-    Choice { label: "Mão"; field: 22; options: ["Direita", "Esquerda"]; }
-    NumberField { label: "Campo de visão"; field: 18; minimum: 54; maximum: 68; }
-    NumberField { label: "Profundidade (Y)"; field: 19; minimum: -2; maximum: 2; step: 0.1; }
-    Text { text: "Arraste para ajustar a posição"; color: Theme.low-contrast; font-size: 13px; }
-    OffsetPad { }
-    NumberField { label: "Horizontal (X)"; field: 20; minimum: -2.5; maximum: 2.5; step: 0.1; }
-    NumberField { label: "Vertical (Z)"; field: 21; minimum: -2; maximum: 2; step: 0.1; }
+component ViewControls inherits HorizontalLayout {
+    spacing: 14px;
+    alignment: stretch;
+
+    // Coluna esquerda: Predefinição (2 cartões), Campo de visão, Profundidade
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 10px;
+        alignment: start;
+
+        VerticalLayout {
+            spacing: 4px;
+            Text {
+                text: "Predefinição";
+                font-size: 12px;
+                color: Theme.low-contrast;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                PresetCard { title: "Desktop"; preset-index: 1; dot-x: 1.0; dot-z: -1.0; }
+                PresetCard { title: "Clássico"; preset-index: 2; dot-x: 2.5; dot-z: -1.5; }
+            }
+        }
+
+        NumberField {
+            label: "Campo de visão";
+            field: 18;
+            minimum: 60;
+            maximum: 68;
+            step: 1;
+        }
+
+        NumberField {
+            label: "Profundidade";
+            field: 19;
+            minimum: -2;
+            maximum: 2;
+            step: 0.1;
+        }
+    }
+
+    // Coluna direita: Posição (quadrado arrastável) + Mão da arma
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 10px;
+        alignment: start;
+
+        VerticalLayout {
+            spacing: 4px;
+            HorizontalLayout {
+                Text {
+                    text: "Posição";
+                    font-size: 12px;
+                    color: Theme.low-contrast;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: "X " + (round(Pro.values[20] * 10) / 10) + "  Z " + (round(Pro.values[21] * 10) / 10);
+                    font-size: 11px;
+                    font-family: "Consolas";
+                    color: #ffffff80;
+                }
+            }
+            OffsetPad { }
+        }
+
+        HandToggle { }
+    }
 }
 
-export component ProEditors inherits HorizontalLayout {
+export component ProEditors inherits Rectangle {
+    in property <float> transition-progress: 1.0;
     property <int> category: Pro.category;
+    property <bool> wide-aim: self.width >= 1080px;
+    property <length> aim-panel-w: self.wide-aim ? 536px : min(272px, max(220px, self.width * 0.44));
+    property <length> vm-panel-w: min(450px, max(320px, self.width - 24px));
+    property <length> panel-w: Pro.category == 0 ? self.aim-panel-w : self.vm-panel-w;
+
     changed category => { tools.content-y = 0px; }
-    spacing: 12px;
+
+    // Prévia ocupa toda a área abaixo da barra flutuante
+    Preview {
+        width: parent.width;
+        height: parent.height;
+    }
+
+    // Painel de controles flutuante no canto superior esquerdo sobre a prévia
     Rectangle {
-        min-width: 300px;
-        max-width: 430px;
-        horizontal-stretch: 9;
-        background: Theme.card;
+        x: 12px;
+        y: 12px + (1.0 - root.transition-progress) * 10px;
+        width: root.panel-w;
+        height: min(max(120px, parent.height - 24px), tools-content.preferred-height + 26px);
+        background: #1b1b1eea;
         border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+        opacity: 0.3 + 0.7 * root.transition-progress;
+        clip: true;
+
         VerticalLayout {
             padding: 12px;
+
             tools := ScrollView {
                 content-width: self.visible-width;
-                VerticalLayout {
+
+                tools-content := VerticalLayout {
                     alignment: start;
-                    padding-right: 8px;
-                    if Pro.category == 0: AimControls { }
+                    padding-right: 6px;
+                    if Pro.category == 0 && root.wide-aim: AimControlsTwoCol { }
+                    if Pro.category == 0 && !root.wide-aim: AimControlsOneCol { }
                     if Pro.category == 1: ViewControls { }
                 }
             }
         }
     }
-    Preview { horizontal-stretch: 10; }
 }

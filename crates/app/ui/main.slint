@@ -8,6 +8,14 @@ import { Pro, ProfileItem, ValueRow, AimPart } from "pro_config_model.slint";
 import { ProConfigScreen } from "pro_config.slint";
 
 export { Backend, Benchmark, Fps, FpsView, Nav, Screen, ScreenInfo, StatusItem, Tone, Pro, ProfileItem, ValueRow, AimPart }
+import { GameMode, Settings, WindowsStartup } from "settings_model.slint";
+import { Play, PlayState } from "play_model.slint";
+import { Search, SearchResult } from "search_model.slint";
+
+export { GameMode, Play, PlayState, Search, SearchResult, Settings, WindowsStartup }
+import { Login, LoginScreen, LoginView } from "login.slint";
+
+export { Login, LoginView }
 
 component Line inherits HorizontalLayout {
     in property <string> label;
@@ -57,6 +65,7 @@ export component MainWindow inherits Window {
     default-font-size: 14px;
 
     HorizontalLayout {
+        visible: !Login.presented;
         Sidebar { }
 
         VerticalLayout {
@@ -88,4 +97,5 @@ export component MainWindow inherits Window {
         }
     }
 
+    if Login.presented: LoginScreen { }
 }

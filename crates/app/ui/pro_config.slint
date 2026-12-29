@@ -1,372 +1,333 @@
-import { ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Button, Card, Notice } from "components.slint";
+import { Notice } from "components.slint";
 import { Pro, ProfileItem } from "pro_config_model.slint";
+import { Categories, Glyph, IconButton, ProfileAvatar } from "pro_config_shared.slint";
+import { Overview } from "pro_config_overview.slint";
 import { ProEditors } from "pro_config_editors.slint";
 
-struct Category {
-    title: string,
-    icon: string,
-}
+component ActiveProfileBadge inherits Rectangle {
+    width: 32px;
+    height: 32px;
 
-global Categories {
-    out property <[Category]> items: [
-        { title: "Mira", icon: "\u{e1d2}" },
-        { title: "Viewmodel", icon: "\u{e7f8}" },
-        { title: "Vídeo", icon: "\u{e7f4}" },
-        { title: "HUD", icon: "\u{e8a9}" },
-        { title: "Radar", icon: "\u{e707}" },
-        { title: "Atalhos", icon: "\u{e765}" },
-        { title: "Geral", icon: "\u{e962}" },
-    ];
-}
+    for profile in Pro.profiles: Rectangle {
+        visible: profile.active;
+        width: 32px;
+        height: 32px;
 
-component Glyph inherits Text {
-    font-family: "Segoe MDL2 Assets";
-    font-size: 16px;
-    color: Theme.low-contrast;
-    horizontal-alignment: center;
-    vertical-alignment: center;
-}
-
-component ProfileStrip inherits HorizontalLayout {
-    spacing: 12px;
-    height: 44px;
-    alignment: start;
-
-    Text {
-        text: "Perfis";
-        color: Theme.foreground;
-        font-size: 18px;
-        font-weight: 600;
-        vertical-alignment: center;
+        ProfileAvatar {
+            size: 32px;
+            initials: profile.initials;
+            tint: profile.tint;
+            active: true;
+        }
     }
+}
 
-    ScrollView {
-        width: min(root.width - 120px, Pro.profiles.length * 46px);
-        content-height: self.visible-height;
-        content-width: Pro.profiles.length * 46px;
+component FloatingBar inherits Rectangle {
+    callback back();
 
-        HorizontalLayout {
-            spacing: 6px;
+    height: 46px;
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 0px;
+        width: bar-layout.preferred-width;
+        height: 46px;
+        background: Theme.card;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        bar-layout := HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 8px;
+            alignment: center;
+
+            ActiveProfileBadge {
+                y: (parent.height - self.height) / 2;
+            }
+
+            Rectangle {
+                width: 1px;
+                height: 20px;
+                y: (parent.height - self.height) / 2;
+                background: Theme.border;
+            }
+
+            HorizontalLayout {
+                spacing: 4px;
+                for category[i] in Categories.items: Rectangle {
+                    width: 34px;
+                    height: 34px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 9px;
+                    border-width: cfocus.has-focus ? 1px : 0px;
+                    border-color: Theme.foreground;
+                    background: Pro.category == i ? Theme.card-hover
+                        : ctouch.has-hover ? #ffffff14
+                        : transparent;
+
+                    accessible-role: button;
+                    accessible-label: category.title;
+                    accessible-checkable: true;
+                    accessible-checked: Pro.category == i;
+                    accessible-action-default => { Pro.select-category(i); }
+
+                    cfocus := FocusScope {
+                        key-pressed(event) => {
+                            if (event.text == Key.Return || event.text == Key.Space) {
+                                Pro.select-category(i);
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+
+                    ctouch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Pro.select-category(i); }
+                    }
+
+                    Glyph {
+                        text: category.icon;
+                        font-size: 15px;
+                        color: Pro.category == i ? Theme.foreground : Theme.low-contrast;
+                    }
+                }
+            }
+
+            Rectangle {
+                width: 1px;
+                height: 20px;
+                y: (parent.height - self.height) / 2;
+                background: Theme.border;
+            }
+
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: "\u{e74a}";
+                label: "Voltar ao topo";
+                round: true;
+                clicked => { root.back(); }
+            }
+        }
+    }
+}
+
+component ValuesList inherits Rectangle {
+    in property <float> transition-progress: 1.0;
+    property <int> category: Pro.category;
+    changed category => { list-scroll.content-y = 0px; }
+
+    list-scroll := ScrollView {
+        y: (1.0 - root.transition-progress) * 10px;
+        width: parent.width;
+        height: parent.height;
+        content-width: self.visible-width;
+        opacity: 0.3 + 0.7 * root.transition-progress;
+
+        VerticalLayout {
+            padding-top: 4px;
+            padding-bottom: 12px;
             alignment: start;
-            for profile[i] in Pro.profiles: Button {
-                width: 40px;
-                height: 40px;
-                border-radius: 20px;
-                accessible-label: "Ativar perfil " + profile.name;
-                accessible-checkable: true;
-                accessible-checked: profile.active;
-                clicked => { Pro.activate(i); }
 
-                Rectangle {
-                    width: 38px;
-                    height: 38px;
-                    border-color: profile.active ? profile.tint : transparent;
-                    border-width: 2px;
-                    border-radius: 20px;
-                    Rectangle {
-                        width: 32px;
-                        height: 32px;
-                        border-radius: 16px;
-                        background: profile.tint;
-                        Text {
-                            text: profile.initials;
-                            color: white;
-                            font-weight: 700;
-                            overflow: elide;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+            HorizontalLayout {
+                alignment: center;
+
+                VerticalLayout {
+                    width: min(max(240px, list-scroll.visible-width - 16px), 720px);
+                    spacing: 6px;
+                    alignment: start;
+
+                    for row in Pro.rows: Rectangle {
+                        background: Theme.card;
+                        border-radius: Theme.radius;
+                        border-width: 1px;
+                        border-color: Theme.border;
+
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            padding-top: 11px;
+                            padding-bottom: 11px;
+                            spacing: 16px;
+
+                            Text {
+                                text: row.label;
+                                width: min(260px, parent.width * 0.45);
+                                color: Theme.low-contrast;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: row.value;
+                                color: Theme.foreground;
+                                font-weight: 500;
+                                horizontal-alignment: right;
+                                horizontal-stretch: 1;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                            }
                         }
                     }
                 }
             }
         }
     }
-    Button {
-        text: "+";
-        width: 40px;
-        height: 40px;
-        border-radius: 20px;
-        accessible-label: "Criar perfil";
-        clicked => { Pro.create(); }
-    }
 }
 
-component ProfileActions inherits Rectangle {
-    height: 36px;
-    property <bool> renaming;
-    property <bool> confirming;
-    // Dois perfis podem ter o mesmo nome.
-    property <[ProfileItem]> profiles: Pro.profiles;
-    changed profiles => {
-        self.renaming = false;
-        self.confirming = false;
-    }
-
-    if !root.renaming: HorizontalLayout {
-        spacing: 6px;
-        alignment: start;
-        Button {
-            text: root.confirming ? "Cancelar" : "Renomear";
-            clicked => {
-                if root.confirming {
-                    root.confirming = false;
-                } else {
-                    root.renaming = true;
-                }
-            }
-        }
-        Button {
-            text: root.confirming ? "Confirmar exclusão" : "Apagar";
-            enabled: Pro.profiles.length > 1;
-            clicked => {
-                if root.confirming {
-                    root.confirming = false;
-                    Pro.remove();
-                } else {
-                    root.confirming = true;
-                }
-            }
-        }
-    }
-
-    if root.renaming: HorizontalLayout {
-        spacing: 6px;
-        name := LineEdit {
-            text: Pro.name;
-            accessible-label: "Nome do perfil";
-            horizontal-stretch: 1;
-            min-width: 0px;
-            init => { self.focus(); }
-            accepted => {
-                if self.text != "" {
-                    Pro.rename(self.text);
-                    root.renaming = false;
-                }
-            }
-        }
-        Button {
-            text: "Salvar";
-            enabled: name.text != "";
-            clicked => {
-                Pro.rename(name.text);
-                root.renaming = false;
-            }
-        }
-        Button {
-            text: "×";
-            width: 36px;
-            accessible-label: "Cancelar renomeação";
-            clicked => { root.renaming = false; }
-        }
-    }
-}
-
-component CategoryCard inherits Card {
-    in property <bool> source;
-    in property <length> row-height;
-    callback inspect(int);
-    min-width: 0px;
-    preferred-width: 0px;
-    horizontal-stretch: 1;
-
-    Text {
-        text: root.source ? "Copiar de" : "Minha configuração  |  " + Pro.name;
-        height: 24px;
-        overflow: elide;
-        font-weight: 600;
-        font-size: 16px;
-        color: Theme.foreground;
-    }
-
-    if !root.source: ProfileActions { }
-    if root.source: HorizontalLayout {
-        height: 36px;
-        spacing: 6px;
-        ComboBox {
-            model: Pro.players;
-            current-index: Pro.player;
-            min-width: 0px;
-            horizontal-stretch: 1;
-            accessible-label: "Jogador";
-            selected(value) => { Pro.select-player(self.current-index); }
-        }
-        Button {
-            text: "← Todas";
-            accessible-label: "Copiar todas as categorias disponíveis";
-            enabled: Pro.available[0] || Pro.available[1] || Pro.available[2]
-                || Pro.available[3] || Pro.available[4] || Pro.available[5] || Pro.available[6];
-            clicked => { Pro.copy-category(-1); }
-        }
-    }
-
-    for category[i] in Categories.items: Button {
-        height: root.row-height;
-        horizontal-stretch: 1;
-        enabled: !root.source || Pro.available[i];
-        accessible-label: root.source ? "Copiar " + category.title
-            : "Ver " + category.title + ", " + Pro.origins[i];
-        clicked => {
-            if root.source {
-                Pro.copy-category(i);
-            } else {
-                root.inspect(i);
-            }
-        }
-        HorizontalLayout {
-            padding-left: 10px;
-            padding-right: 10px;
-            spacing: 8px;
-            Glyph { text: category.icon; width: 18px; }
-            Text {
-                text: category.title;
-                color: Theme.foreground;
-                vertical-alignment: center;
-            }
-            Text {
-                text: root.source ? (Pro.available[i] ? "← Copiar" : "Sem dados") : Pro.origins[i];
-                color: Theme.low-contrast;
-                overflow: elide;
-                horizontal-stretch: 1;
-                horizontal-alignment: right;
-                vertical-alignment: center;
-            }
-        }
-    }
-}
-
-component Overview inherits VerticalLayout {
-    in property <bool> show-hint;
-    property <length> row-height: max(28px, (self.height - 236px) / 7);
-    callback inspect(int);
-    spacing: 8px;
-    ProfileStrip { }
-    HorizontalLayout {
-        spacing: 12px;
-        vertical-stretch: 1;
-        CategoryCard {
-            row-height: root.row-height;
-            inspect(i) => { root.inspect(i); }
-        }
-        CategoryCard { source: true; row-height: root.row-height; }
-    }
-    HorizontalLayout {
-        height: 36px;
-        spacing: 8px;
-        Text {
-            text: "O perfil ainda não é aplicado ao CS2.";
-            color: Theme.low-contrast;
-            vertical-alignment: center;
-            horizontal-stretch: 1;
-            wrap: word-wrap;
-        }
-        Button {
-            text: "Role para baixo  ↓";
-            visible: root.show-hint;
-            clicked => { root.inspect(Pro.category); }
-        }
-    }
-}
-
-component Values inherits ScrollView {
-    content-width: self.visible-width;
-    VerticalLayout {
-        spacing: 4px;
-        alignment: start;
-        for row in Pro.rows: Rectangle {
-            background: Theme.card;
-            border-radius: Theme.radius;
-            HorizontalLayout {
-                padding: 12px;
-                spacing: 16px;
-                Text {
-                    text: row.label;
-                    width: root.visible-width * 0.4;
-                    color: Theme.low-contrast;
-                    wrap: char-wrap;
-                }
-                Text {
-                    text: row.value;
-                    color: Theme.foreground;
-                    horizontal-alignment: right;
-                    horizontal-stretch: 1;
-                    wrap: char-wrap;
-                }
-            }
-        }
-    }
-}
-
-component Editor inherits VerticalLayout {
+component EditorPage inherits VerticalLayout {
     callback back();
-    spacing: 10px;
 
-    HorizontalLayout {
-        height: 36px;
-        spacing: 6px;
-        Button {
-            width: 36px;
-            text: "↑";
-            accessible-label: "Voltar ao topo";
-            clicked => { root.back(); }
-        }
-        Text {
-            text: Categories.items[Pro.category].title + "  |  " + Pro.name;
-            font-size: 16px;
-            font-weight: 600;
-            color: Theme.foreground;
-            overflow: elide;
-            vertical-alignment: center;
-            horizontal-stretch: 1;
-        }
-        for category[i] in Categories.items: Button {
-            width: 36px;
-            accessible-label: category.title;
-            accessible-checkable: true;
-            accessible-checked: Pro.category == i;
-            clicked => { Pro.select-category(i); }
-            Glyph {
-                text: category.icon;
-                color: Pro.category == i ? Theme.good : Theme.low-contrast;
-            }
+    property <int> current-cat: Pro.category;
+    property <float> cat-progress: 1.0;
+    animate cat-progress { duration: 200ms; easing: ease-out; }
+
+    cat-timer := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.cat-progress = 1.0;
         }
     }
+
+    changed current-cat => {
+        self.cat-progress = 0.0;
+        cat-timer.restart();
+    }
+
+    spacing: 12px;
+
+    FloatingBar {
+        back => { root.back(); }
+    }
+
     Rectangle {
         vertical-stretch: 1;
         clip: true;
-        if Pro.category < 2: ProEditors { }
-        if Pro.category >= 2: Values { }
+
+        if Pro.category < 2: ProEditors {
+            width: parent.width;
+            height: parent.height;
+            transition-progress: root.cat-progress;
+        }
+        if Pro.category >= 2: ValuesList {
+            width: parent.width;
+            height: parent.height;
+            transition-progress: root.cat-progress;
+        }
     }
 }
 
-component Pages inherits ScrollView {
-    property <length> first-height: max(436px, self.visible-height);
-    content-width: self.visible-width;
-    content-height: self.first-height + self.visible-height;
-    animate content-y { duration: 250ms; easing: ease-out; }
+component Pages inherits Rectangle {
+    property <bool> on-editor;
+    // Animação em 0..1 desacoplada da altura para nunca animar no redimensionamento.
+    property <float> page-progress: root.on-editor ? 1.0 : 0.0;
+    animate page-progress {
+        duration: 450ms;
+        easing: cubic-bezier(0.23, 1, 0.32, 1);
+    }
 
-    Overview {
-        y: 0px;
-        height: root.first-height;
-        width: root.visible-width;
-        show-hint: root.content-y >= -1px;
-        inspect(i) => {
-            Pro.select-category(i);
-            root.content-y = -root.first-height;
+    property <bool> locked;
+    property <length> wheel-accum: 0px;
+
+    lock-timer := Timer {
+        interval: 800ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.locked = false;
+            root.wheel-accum = 0px;
         }
     }
-    Editor {
-        y: root.first-height;
-        width: root.visible-width;
-        height: root.visible-height;
-        back => { root.content-y = 0px; }
+
+    function go-to(editor: bool) {
+        if (root.locked || root.on-editor == editor) {
+            return;
+        }
+        root.on-editor = editor;
+        root.wheel-accum = 0px;
+        root.locked = true;
+        lock-timer.restart();
+    }
+
+    clip: true;
+
+    // Captura Page Down / Page Up quando o foco não está num campo de texto
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.PageDown && !root.on-editor) {
+                root.go-to(true);
+                return accept;
+            }
+            if (event.text == Key.PageUp && root.on-editor) {
+                root.go-to(false);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    // Roda do mouse fora de painéis com rolagem ativa (eventos não consumidos sobem até aqui)
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        scroll-event(event) => {
+            if (root.locked) {
+                return accept;
+            }
+            if (!root.on-editor && event.delta-y < 0px) {
+                root.wheel-accum += -event.delta-y;
+                if (root.wheel-accum > 20px) {
+                    root.go-to(true);
+                }
+                return accept;
+            }
+            if (root.on-editor && event.delta-y > 0px) {
+                root.wheel-accum += event.delta-y;
+                if (root.wheel-accum > 20px) {
+                    root.go-to(false);
+                }
+                return accept;
+            }
+            root.wheel-accum = 0px;
+            reject
+        }
+    }
+
+    // Página 1: Visão geral
+    Overview {
+        x: 0px;
+        y: -root.page-progress * root.height;
+        width: root.width;
+        height: root.height;
+        opacity: 1.0 - root.page-progress;
+        visible: root.page-progress < 0.999;
+        show-hint: !root.on-editor;
+        inspect(i) => {
+            Pro.select-category(i);
+            root.go-to(true);
+        }
+    }
+
+    // Página 2: Editor
+    EditorPage {
+        x: 0px;
+        y: (1.0 - root.page-progress) * root.height;
+        width: root.width;
+        height: root.height;
+        visible: root.page-progress > 0.001;
+        back => { root.go-to(false); }
     }
 }
 
 export component ProConfigScreen inherits VerticalLayout {
     init => { Pro.refresh(); }
     spacing: 8px;
+
     if Pro.profiles.length == 0: Notice {
         title: "Não foi possível abrir os perfis";
         detail: Pro.error;
