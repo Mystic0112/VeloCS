@@ -62,14 +62,15 @@ component OverlayPillButton inherits Rectangle {
     in property <bool> active;
     callback clicked();
 
-    height: 28px;
+    height: 30px;
+    min-width: 38px;
     border-radius: 7px;
     border-width: 1px;
-    border-color: root.active ? Theme.good
+    border-color: root.active ? Theme.accent
         : focus.has-focus ? Theme.foreground
-        : touch.has-hover ? Theme.low-contrast
+        : touch.has-hover ? Theme.text-60
         : transparent;
-    background: root.active ? #05df7224
+    background: root.active ? #13f28724
         : touch.has-hover ? #ffffff18
         : transparent;
 
@@ -95,14 +96,14 @@ component OverlayPillButton inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
+        padding-left: 9px;
+        padding-right: 9px;
 
         Text {
             text: root.text;
             font-size: 12px;
             font-weight: root.active ? 600 : 500;
-            color: root.active ? Theme.foreground : Theme.low-contrast;
+            color: root.active ? Theme.foreground : Theme.text-85;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
@@ -117,7 +118,7 @@ export component Preview inherits Rectangle {
 
     background: #0d0e11;
     border-radius: Theme.radius;
-    border-width: 1px;
+    border-width: Theme.card-border-width;
     border-color: Theme.border;
     clip: true;
 
@@ -148,51 +149,47 @@ export component Preview inherits Rectangle {
         }
     }
 
-    // Controles flutuantes no canto superior direito (16:9 / 4:3 e 8× na Mira)
-    HorizontalLayout {
-        x: parent.width - self.preferred-width - 12px;
+    // Controles flutuantes no canto superior direito (bloco compacto de 38px de altura).
+    Rectangle {
+        x: parent.width - self.width - 12px;
         y: 12px;
-        spacing: 8px;
+        width: pills-row.preferred-width;
+        height: 38px;
+        background: #141416e6;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: #ffffff1a;
 
-        if Pro.category == 0: Rectangle {
-            background: #141416d9;
-            border-radius: 9px;
-            border-width: 1px;
-            border-color: Theme.border;
+        pills-row := HorizontalLayout {
+            padding: 4px;
+            spacing: 4px;
 
-            HorizontalLayout {
-                padding: 3px;
-                OverlayPillButton {
-                    text: "8×";
-                    label: "Ampliar mira oito vezes";
-                    active: root.enlarged;
-                    clicked => { root.enlarged = !root.enlarged; }
-                }
+            if Pro.category == 0: OverlayPillButton {
+                text: "8×";
+                label: "Ampliar mira oito vezes";
+                active: root.enlarged;
+                clicked => { root.enlarged = !root.enlarged; }
             }
-        }
 
-        Rectangle {
-            background: #141416d9;
-            border-radius: 9px;
-            border-width: 1px;
-            border-color: Theme.border;
+            if Pro.category == 0: Rectangle {
+                width: 1px;
+                height: 18px;
+                y: (parent.height - self.height) / 2;
+                background: #ffffff1f;
+            }
 
-            HorizontalLayout {
-                padding: 3px;
-                spacing: 2px;
+            OverlayPillButton {
+                text: "16:9";
+                label: "Proporção 16:9";
+                active: root.wide;
+                clicked => { root.wide = true; }
+            }
 
-                OverlayPillButton {
-                    text: "16:9";
-                    label: "Proporção 16:9";
-                    active: root.wide;
-                    clicked => { root.wide = true; }
-                }
-                OverlayPillButton {
-                    text: "4:3";
-                    label: "Proporção 4:3";
-                    active: !root.wide;
-                    clicked => { root.wide = false; }
-                }
+            OverlayPillButton {
+                text: "4:3";
+                label: "Proporção 4:3";
+                active: !root.wide;
+                clicked => { root.wide = false; }
             }
         }
     }

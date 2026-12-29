@@ -1,18 +1,110 @@
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use slint::ComponentHandle;
 use tracing::warn;
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, HWND},
+        Foundation::{CloseHandle, HWND, LPARAM, WPARAM},
         System::Threading::{
             OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
             QueryFullProcessImageNameW,
         },
         UI::WindowsAndMessaging::{
-            GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
+            GWL_STYLE, GetForegroundWindow, GetWindowLongW, GetWindowThreadProcessId, HTCAPTION,
+            PostMessageW, SetForegroundWindow, SetWindowLongW, WM_NCLBUTTONDOWN, WS_MAXIMIZEBOX,
+            WS_THICKFRAME,
         },
     },
     core::PWSTR,
 };
+use windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE};
+
+use crate::ui::{MainWindow, Theme, WindowChrome};
+
+const FONTS_KEY: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts";
+
+pub fn connect(ui: &MainWindow) {
+    ui.global::<Theme>().set_font(preferred_font().into());
+
+    let chrome = ui.global::<WindowChrome>();
+    let weak = ui.as_weak();
+    chrome.on_drag(move || {
+        if let Some(ui) = weak.upgrade() {
+            start_drag(ui.window());
+        }
+    });
+    let weak = ui.as_weak();
+    chrome.on_minimize(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.window().set_minimized(true);
+        }
+    });
+    let weak = ui.as_weak();
+    chrome.on_close(move || {
+        if let Some(ui) = weak.upgrade() {
+            let _ = ui.hide();
+        }
+        let _ = slint::quit_event_loop();
+    });
+}
+
+fn preferred_font() -> &'static str {
+    if has_font(LOCAL_MACHINE, "Inter") || has_font(CURRENT_USER, "Inter") {
+        "Inter"
+    } else {
+        "Segoe UI"
+    }
+}
+
+fn has_font(root: &Key, family: &str) -> bool {
+    let Ok(key) = root.open(FONTS_KEY) else {
+        return false;
+    };
+    let Ok(values) = key.values() else {
+        return false;
+    };
+    let needle = family.to_ascii_lowercase();
+    values.into_iter().any(|(name, _)| {
+        let lower = name.to_ascii_lowercase();
+        lower == needle
+            || lower.starts_with(&format!("{needle} "))
+            || lower.starts_with(&format!("{needle}("))
+    })
+}
+
+pub fn disable_resize(window: &slint::Window) {
+    let handle = window.window_handle();
+    if let Ok(RawWindowHandle::Win32(h)) = handle.window_handle().map(|h| h.as_raw()) {
+        let hwnd = HWND(h.hwnd.get() as *mut _);
+        // SAFETY: o handle pertence à janela viva emprestada por `window`.
+        unsafe {
+            let style = GetWindowLongW(hwnd, GWL_STYLE);
+            let next = style & !(WS_THICKFRAME.0 as i32 | WS_MAXIMIZEBOX.0 as i32);
+            SetWindowLongW(hwnd, GWL_STYLE, next);
+        }
+    }
+}
+
+pub fn start_drag(window: &slint::Window) {
+    let handle = window.window_handle();
+    match handle.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Win32(h)) => {
+            let hwnd = HWND(h.hwnd.get() as *mut _);
+            // SAFETY: o handle pertence à janela viva emprestada por `window`.
+            if let Err(e) = unsafe {
+                PostMessageW(
+                    Some(hwnd),
+                    WM_NCLBUTTONDOWN,
+                    WPARAM(HTCAPTION as usize),
+                    LPARAM(0),
+                )
+            } {
+                warn!("falha ao arrastar a janela: {e}");
+            }
+        }
+        Ok(_) => {}
+        Err(e) => warn!("janela sem handle nativo: {e}"),
+    }
+}
 
 pub fn bring_to_front(window: &slint::Window) {
     window.set_minimized(false);

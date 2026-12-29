@@ -376,9 +376,9 @@ component SwatchDot inherits Rectangle {
     in property <bool> enabled: true;
     callback clicked();
 
-    width: 22px;
-    height: 22px;
-    border-radius: 11px;
+    width: 21px;
+    height: 21px;
+    border-radius: 10.5px;
     border-width: root.selected || focus.has-focus ? 2px : 0px;
     border-color: Theme.foreground;
     opacity: root.enabled ? 1.0 : 0.35;
@@ -410,9 +410,9 @@ component SwatchDot inherits Rectangle {
     Rectangle {
         x: 3px;
         y: 3px;
-        width: 16px;
-        height: 16px;
-        border-radius: 8px;
+        width: 15px;
+        height: 15px;
+        border-radius: 7.5px;
         border-width: 1px;
         border-color: #ffffff33;
         background: root.rainbow
@@ -458,7 +458,7 @@ export component ColorPicker inherits VerticalLayout {
     }
 
     HorizontalLayout {
-        spacing: 5px;
+        spacing: 3px;
         alignment: start;
 
         if root.include-bw: SwatchDot {

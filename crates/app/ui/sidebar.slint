@@ -1,40 +1,34 @@
 import { Theme } from "theme.slint";
+import { ModeBadge } from "components.slint";
 import { Nav, Screen } from "nav.slint";
+import { Play, PlayState } from "play_model.slint";
 
-struct Entry {
-    screen: Screen,
-    // Glifo da Segoe MDL2 Assets, fonte de ícones do Windows 10 e 11.
-    icon: string,
-}
+component QuickIcon inherits Rectangle {
+    in property <Screen> screen;
+    in property <image> icon;
+    property <string> label: Nav.info(root.screen).title;
+    property <bool> active: Nav.current == root.screen;
 
-component NavItem inherits Rectangle {
-    in property <Entry> entry;
-    in property <bool> compact;
-    property <string> label: Nav.info(root.entry.screen).title;
-    property <bool> selected: Nav.current == root.entry.screen;
-
-    function open() {
-        Nav.current = root.entry.screen;
-    }
-
+    width: 44px;
     height: 40px;
-    border-radius: Theme.radius;
+    border-radius: 10px;
     border-width: focus.has-focus ? 1px : 0px;
-    border-color: Theme.low-contrast;
-    background: root.selected || touch.has-hover ? Theme.card-hover : transparent;
+    border-color: Theme.text-60;
+    background: root.active ? #2b2b2d
+        : touch.has-hover ? #ffffff0d
+        : transparent;
+    animate background { duration: 200ms; easing: ease-out; }
 
     accessible-role: button;
     accessible-label: root.label;
     accessible-checkable: true;
-    accessible-checked: root.selected;
-    accessible-action-default => {
-        root.open();
-    }
+    accessible-checked: root.active;
+    accessible-action-default => { Nav.current = root.screen; }
 
     focus := FocusScope {
         key-pressed(event) => {
             if (event.text == Key.Return || event.text == Key.Space) {
-                root.open();
+                Nav.current = root.screen;
                 return accept;
             }
             reject
@@ -43,92 +37,377 @@ component NavItem inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => {
-            root.open();
+        clicked => { Nav.current = root.screen; }
+    }
+
+    Image {
+        width: 22px;
+        height: 22px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+        colorize: root.active ? #ffffffe6 : (touch.has-hover ? #ffffffb3 : Theme.text-40);
+        animate colorize { duration: 200ms; easing: ease-out; }
+    }
+}
+
+component NavRow inherits Rectangle {
+    in property <Screen> screen;
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> disabled;
+    in property <string> badge;
+
+    property <bool> active: !root.disabled && Nav.current == root.screen;
+    property <bool> hovered: !root.disabled && touch.has-hover;
+
+    height: 42px;
+    background: transparent;
+
+    accessible-role: button;
+    accessible-label: root.disabled ? root.label + ", " + root.badge : root.label;
+    accessible-enabled: !root.disabled;
+    accessible-checkable: !root.disabled;
+    accessible-checked: root.active;
+    accessible-action-default => {
+        if (!root.disabled) {
+            Nav.current = root.screen;
         }
     }
 
-    HorizontalLayout {
-        padding-left: root.compact ? 0px : 10px;
-        padding-right: self.padding-left;
-        spacing: 10px;
-        alignment: root.compact ? center : start;
+    // Faixa em degradê da esquerda (#066024) para transparente.
+    Rectangle {
+        x: 12px;
+        width: parent.width - 24px;
+        height: parent.height;
+        border-radius: 10px;
+        border-width: focus.has-focus ? 1px : 0px;
+        border-color: Theme.text-60;
+        background: @linear-gradient(90deg, #066024 0%, #06602400 100%);
+        opacity: root.active ? 0.85 : (root.hovered ? 0.45 : 0.0);
+        animate opacity { duration: 300ms; easing: ease-out; }
+    }
 
-        Text {
-            text: root.entry.icon;
-            font-family: "Segoe MDL2 Assets";
-            font-size: 18px;
-            color: root.selected ? Theme.foreground : Theme.low-contrast;
-            vertical-alignment: center;
+    // Barrinha verde 3x24 na borda esquerda do menu quando ativo.
+    Rectangle {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        width: 3px;
+        height: 24px;
+        border-radius: 2px;
+        background: Theme.accent;
+        opacity: root.active ? 1.0 : 0.0;
+        animate opacity { duration: 300ms; easing: ease-out; }
+    }
+
+    focus := FocusScope {
+        enabled: !root.disabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                Nav.current = root.screen;
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: !root.disabled;
+        mouse-cursor: root.disabled ? default : pointer;
+        clicked => { Nav.current = root.screen; }
+    }
+
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 20px;
+        spacing: 12px;
+
+        Image {
+            width: 22px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            colorize: root.active ? Theme.accent
+                : root.hovered ? #13f287cc
+                : Theme.text-40;
+            animate colorize { duration: 300ms; easing: ease-out; }
         }
 
-        if !root.compact: Text {
+        Text {
             text: root.label;
-            font-size: 14px;
+            font-size: 13px;
             font-weight: 500;
-            color: root.selected ? Theme.foreground : Theme.low-contrast;
+            color: root.active ? Theme.accent
+                : root.hovered ? #13f287cc
+                : Theme.text-40;
             vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+            animate color { duration: 300ms; easing: ease-out; }
+        }
+
+        if root.badge != "": Rectangle {
+            y: (parent.height - self.height) / 2;
+            height: 22px;
+            border-radius: 6px;
+            background: #ffffff0d;
+
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+
+                Text {
+                    text: root.badge;
+                    font-size: 12px;
+                    color: Theme.text-40;
+                    vertical-alignment: center;
+                }
+            }
         }
     }
 }
 
-component Section inherits VerticalLayout {
-    in property <string> title;
-    in property <[Entry]> entries;
+component PlaySection inherits VerticalLayout {
+    in property <bool> settings-open;
+    callback toggle-settings();
 
-    spacing: 2px;
+    property <bool> is-gc: Play.state == PlayState.gamersclub;
+    property <bool> clickable: Play.enabled || root.is-gc;
+    property <int> mins: floor(max(0, Play.remaining) / 60);
+    property <int> secs: mod(max(0, Play.remaining), 60);
+    property <string> button-text: root.is-gc ? (root.mins + " min " + root.secs + " s") : Play.label;
+
+    padding-left: 16px;
+    padding-right: 16px;
+    spacing: 8px;
 
     Text {
-        text: root.title;
-        font-size: 12px;
-        color: Theme.low-contrast;
-        height: 24px;
+        text: "Jogar";
+        font-size: 13px;
+        font-weight: 500;
+        color: Theme.text-60;
     }
 
-    for entry in root.entries: NavItem {
-        entry: entry;
+    HorizontalLayout {
+        spacing: 12px;
+        height: 39px;
+
+        // Botão principal Jogar / Cancelar GC.
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 39px;
+
+            play-btn := Rectangle {
+                property <float> scale: root.clickable && play-touch.pressed ? 0.97 : 1.0;
+                animate scale { duration: 100ms; easing: ease-out; }
+
+                width: parent.width * self.scale;
+                height: parent.height * self.scale;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: 8px;
+                border-width: play-focus.has-focus ? 1px : 0px;
+                border-color: Theme.foreground;
+                background: root.clickable ? #00a63ed9
+                    : @linear-gradient(90deg, #202022 0%, #2c2c2e 100%);
+                opacity: root.clickable ? (play-touch.has-hover ? 1.0 : 0.6) : 1.0;
+                drop-shadow-color: root.clickable && play-touch.has-hover ? #00a63e66 : transparent;
+                drop-shadow-blur: root.clickable && play-touch.has-hover ? 14px : 0px;
+                animate opacity { duration: 200ms; easing: ease-out; }
+
+                accessible-role: button;
+                accessible-label: root.is-gc ? "Cancelar espera GamersClub (" + root.button-text + ")" : root.button-text;
+                accessible-enabled: root.clickable;
+                accessible-action-default => {
+                    if (root.is-gc) {
+                        Play.cancel();
+                    } else if (Play.enabled) {
+                        Play.start();
+                    }
+                }
+
+                play-focus := FocusScope {
+                    enabled: root.clickable;
+                    key-pressed(event) => {
+                        if (event.text == Key.Return || event.text == Key.Space) {
+                            if (root.is-gc) {
+                                Play.cancel();
+                            } else if (Play.enabled) {
+                                Play.start();
+                            }
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+
+                play-touch := TouchArea {
+                    enabled: root.clickable;
+                    mouse-cursor: root.clickable ? pointer : default;
+                    clicked => {
+                        if (root.is-gc) {
+                            Play.cancel();
+                        } else if (Play.enabled) {
+                            Play.start();
+                        }
+                    }
+                }
+
+                Text {
+                    text: root.button-text;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: root.clickable ? #ffffff : #ffffff73;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+
+        // Botão 44px do modo de jogo + engrenagem pequena no canto.
+        Rectangle {
+            width: 44px;
+            height: 39px;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: root.settings-open ? Theme.accent
+                : mode-focus.has-focus ? Theme.text-60
+                : mode-touch.has-hover ? #ffffff28
+                : #ffffff14;
+            background: root.settings-open ? #2b2b2f
+                : mode-touch.has-hover ? #28282c
+                : #232326;
+            animate background { duration: 150ms; easing: ease-out; }
+            animate border-color { duration: 150ms; easing: ease-out; }
+
+            accessible-role: button;
+            accessible-label: "Configurações de inicialização";
+            accessible-action-default => { root.toggle-settings(); }
+
+            mode-focus := FocusScope {
+                key-pressed(event) => {
+                    if (event.text == Key.Return || event.text == Key.Space) {
+                        root.toggle-settings();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+
+            mode-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.toggle-settings(); }
+            }
+
+            ModeBadge {
+                mode: Play.mode;
+                size: 24px;
+                active: root.settings-open;
+                x: (parent.width - self.width) / 2 - 2px;
+                y: (parent.height - self.height) / 2 - 1px;
+            }
+
+            Rectangle {
+                x: parent.width - 15px;
+                y: parent.height - 15px;
+                width: 13px;
+                height: 13px;
+                border-radius: 6.5px;
+                background: #1d1d1f;
+
+                Image {
+                    width: 10px;
+                    height: 10px;
+                    x: 1.5px;
+                    y: 1.5px;
+                    source: @image-url("assets/icons/gear.svg");
+                    colorize: root.settings-open ? Theme.accent : Theme.text-60;
+                }
+            }
+        }
+    }
+
+    if Play.error != "": Text {
+        text: Play.error;
+        font-size: 11px;
+        color: #ff8a8d;
+        wrap: word-wrap;
+    }
+}
+
+component SectionHeading inherits Rectangle {
+    in property <string> text;
+    height: 24px;
+
+    Text {
+        x: 16px;
+        text: root.text;
+        font-size: 12px;
+        font-weight: 500;
+        color: Theme.text-60;
+        vertical-alignment: center;
     }
 }
 
 export component Sidebar inherits Rectangle {
-    width: 200px;
-    background: Theme.card;
+    in property <bool> launch-settings-open;
+    callback toggle-launch-settings();
+
+    width: 232px;
+    background: Theme.chrome;
 
     VerticalLayout {
-        padding: 16px;
-        spacing: 16px;
+        padding-top: 12px;
+        padding-bottom: 16px;
+        spacing: 20px;
         alignment: start;
 
+        // 1. Três ícones distribuídos: Início, Sorteios, Configurações.
         HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            alignment: space-between;
+
+            QuickIcon { screen: Screen.home; icon: @image-url("assets/icons/home.svg"); }
+            QuickIcon { screen: Screen.giveaway; icon: @image-url("assets/icons/gift.svg"); }
+            QuickIcon { screen: Screen.settings; icon: @image-url("assets/icons/gear.svg"); }
+        }
+
+        // 2. Jogar + modo de jogo.
+        PlaySection {
+            settings-open: root.launch-settings-open;
+            toggle-settings => { root.toggle-launch-settings(); }
+        }
+
+        // 3. Funcionalidades.
+        VerticalLayout {
             spacing: 4px;
-            for entry in [
-                { screen: Screen.home, icon: "\u{e80f}" },
-                { screen: Screen.giveaway, icon: "\u{e7b8}" },
-                { screen: Screen.settings, icon: "\u{e713}" },
-            ]: NavItem {
-                entry: entry;
-                compact: true;
-                horizontal-stretch: 1;
+
+            SectionHeading { text: "Funcionalidades"; }
+
+            NavRow { screen: Screen.fps; icon: @image-url("assets/icons/bolt.svg"); label: "FPS+"; }
+            NavRow { screen: Screen.pro-config; icon: @image-url("assets/icons/target.svg"); label: "PRO Config"; }
+            NavRow { screen: Screen.clips; icon: @image-url("assets/icons/clapperboard.svg"); label: "Clips"; }
+            NavRow {
+                screen: Screen.home;
+                icon: @image-url("assets/icons/shield-globe.svg");
+                label: "Ping";
+                disabled: true;
+                badge: "Em breve";
             }
         }
 
-        Section {
-            title: "Jogo";
-            entries: [
-                { screen: Screen.fps, icon: "\u{ec4a}" },
-                { screen: Screen.pro-config, icon: "\u{e9e9}" },
-                { screen: Screen.clips, icon: "\u{e714}" },
-            ];
-        }
+        // 4. Recursos.
+        VerticalLayout {
+            spacing: 4px;
 
-        Section {
-            title: "Comunidade";
-            entries: [
-                { screen: Screen.news, icon: "\u{e8a5}" },
-                { screen: Screen.matches, icon: "\u{e787}" },
-                { screen: Screen.ranking, icon: "\u{e9d2}" },
-                { screen: Screen.teams, icon: "\u{e716}" },
-            ];
+            SectionHeading { text: "Recursos"; }
+
+            NavRow { screen: Screen.news; icon: @image-url("assets/icons/newspaper.svg"); label: "Notícias"; }
+            NavRow { screen: Screen.matches; icon: @image-url("assets/icons/medal.svg"); label: "Partidas"; }
+            NavRow { screen: Screen.ranking; icon: @image-url("assets/icons/podium.svg"); label: "Ranking"; }
+            NavRow { screen: Screen.teams; icon: @image-url("assets/icons/users.svg"); label: "Times"; }
         }
     }
 }

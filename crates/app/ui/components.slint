@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { GameMode } from "settings_model.slint";
 
 export enum Tone {
     neutral,
@@ -22,8 +23,8 @@ export component Button inherits Rectangle {
     horizontal-stretch: 0;
     border-radius: Theme.radius;
     border-width: 1px;
-    border-color: focus.has-focus ? Theme.low-contrast : Theme.border;
-    background: root.enabled && touch.has-hover ? Theme.card-hover : Theme.card;
+    border-color: focus.has-focus ? Theme.text-60 : #ffffff18;
+    background: root.enabled && touch.has-hover ? #252528 : #202023;
     opacity: root.enabled ? 1 : 0.5;
 
     accessible-role: button;
@@ -66,10 +67,93 @@ export component Button inherits Rectangle {
     }
 }
 
+export component Switch inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback toggled(bool);
+
+    function flip() {
+        if (root.enabled) {
+            root.toggled(!root.checked);
+        }
+    }
+
+    width: 40px;
+    height: 22px;
+    border-radius: 11px;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.foreground
+        : root.checked ? Theme.on
+        : #ffffff20;
+    background: root.checked ? Theme.on : #2c2c30;
+    opacity: root.enabled ? 1.0 : 0.45;
+    animate background { duration: 180ms; easing: ease-out; }
+    animate border-color { duration: 180ms; easing: ease-out; }
+
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.flip(); }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.flip();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.flip(); }
+    }
+
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        x: root.checked ? 21px : 3px;
+        y: 3px;
+        background: root.checked ? #0a140d : #ffffff;
+        animate x { duration: 180ms; easing: ease-out; }
+    }
+}
+
+export component ModeBadge inherits Rectangle {
+    in property <GameMode> mode;
+    in property <length> size: 24px;
+    in property <bool> active;
+
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent : #ffffff24;
+    background: root.active ? #13f28722 : #2b2b2f;
+
+    Text {
+        text: root.mode == GameMode.gamersclub ? "GC"
+            : root.mode == GameMode.faceit ? "FC"
+            : "S";
+        font-size: root.size * 0.44;
+        font-weight: 700;
+        color: root.active ? Theme.accent : Theme.text-85;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 export component Card inherits Rectangle {
     background: Theme.card;
     border-radius: Theme.radius;
-    border-width: 1px;
+    border-width: Theme.card-border-width;
     border-color: Theme.border;
 
     VerticalLayout {
@@ -103,7 +187,7 @@ export component CopyField inherits HorizontalLayout {
         height: 36px;
         border-radius: Theme.radius;
         border-width: 1px;
-        border-color: Theme.border;
+        border-color: #ffffff18;
         background: Theme.background;
 
         HorizontalLayout {
@@ -144,7 +228,7 @@ export component StatusCard inherits Card {
     Text {
         text: root.title;
         font-size: 12px;
-        color: Theme.low-contrast;
+        color: Theme.text-60;
     }
 
     ToneText {
@@ -155,7 +239,7 @@ export component StatusCard inherits Card {
     if root.detail != "": Text {
         text: root.detail;
         wrap: word-wrap;
-        color: Theme.low-contrast;
+        color: Theme.text-60;
     }
 }
 
@@ -175,6 +259,6 @@ export component Notice inherits Card {
     if root.detail != "": Text {
         text: root.detail;
         wrap: word-wrap;
-        color: Theme.low-contrast;
+        color: Theme.text-60;
     }
 }

@@ -2,7 +2,7 @@ import { ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Button } from "components.slint";
 import { Pro, ProfileItem } from "pro_config_model.slint";
-import { Categories, DashedBorder, Glyph, IconButton, ProfileAvatar } from "pro_config_shared.slint";
+import { Categories, DashedBorder, IconButton, ProfileAvatar } from "pro_config_shared.slint";
 
 component ProfileBar inherits VerticalLayout {
     spacing: 6px;
@@ -75,8 +75,8 @@ component ProfileBar inherits VerticalLayout {
             y: 1px;
             border-radius: 19px;
             border-width: 1px;
-            border-color: add-focus.has-focus ? Theme.foreground : Theme.border;
-            background: add-touch.has-hover ? Theme.card-hover : Theme.card;
+            border-color: add-focus.has-focus ? Theme.foreground : #ffffff20;
+            background: add-touch.has-hover ? #2b2b2d : Theme.card;
 
             accessible-role: button;
             accessible-label: "Criar perfil";
@@ -135,14 +135,14 @@ component MyConfigHeader inherits Rectangle {
             width: 1px;
             height: 18px;
             y: (parent.height - self.height) / 2;
-            background: Theme.border;
+            background: #ffffff1c;
         }
 
         Text {
             text: Pro.name;
             font-size: 14px;
             font-weight: 500;
-            color: Theme.low-contrast;
+            color: Theme.text-60;
             overflow: elide;
             horizontal-stretch: 1;
             vertical-alignment: center;
@@ -228,7 +228,7 @@ component MyConfigHeader inherits Rectangle {
 }
 
 component MyConfigRow inherits Rectangle {
-    in property <string> icon;
+    in property <image> icon;
     in property <string> title;
     in property <string> origin;
     in property <bool> flash;
@@ -236,12 +236,13 @@ component MyConfigRow inherits Rectangle {
 
     property <bool> has-data: root.origin != "" && root.origin != "Padrão do jogo";
 
+    height: 54px;
     border-radius: 8px;
-    background: root.flash ? #05df7230
-        : touch.has-hover ? Theme.card-hover
+    background: root.flash ? #13f28730
+        : touch.has-hover ? #232327
         : transparent;
     border-width: focus.has-focus ? 1px : 0px;
-    border-color: Theme.low-contrast;
+    border-color: Theme.text-60;
     animate background { duration: 200ms; easing: ease-out; }
 
     accessible-role: button;
@@ -264,23 +265,26 @@ component MyConfigRow inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 12px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 24px;
 
         HorizontalLayout {
-            width: 132px;
-            spacing: 10px;
+            width: 136px;
+            spacing: 12px;
             opacity: root.has-data || touch.has-hover ? 1.0 : 0.48;
 
-            Glyph {
-                text: root.icon;
-                width: 18px;
-                color: root.has-data ? Theme.foreground : Theme.low-contrast;
+            Image {
+                width: 20px;
+                height: 20px;
+                y: (parent.height - self.height) / 2;
+                source: root.icon;
+                colorize: root.has-data ? Theme.foreground : Theme.text-60;
             }
             Text {
                 text: root.title;
                 color: Theme.foreground;
+                font-size: 13px;
                 font-weight: 500;
                 overflow: elide;
                 vertical-alignment: center;
@@ -288,17 +292,10 @@ component MyConfigRow inherits Rectangle {
             }
         }
 
-        Rectangle {
-            width: 1px;
-            height: 16px;
-            y: (parent.height - self.height) / 2;
-            background: Theme.border;
-            opacity: 0.7;
-        }
-
         Text {
             text: root.origin;
-            color: root.has-data ? Theme.low-contrast : #ffffff55;
+            font-size: 13px;
+            color: root.has-data ? Theme.text-60 : Theme.text-25;
             overflow: elide;
             horizontal-stretch: 1;
             vertical-alignment: center;
@@ -307,14 +304,15 @@ component MyConfigRow inherits Rectangle {
 }
 
 component SourceDashedCard inherits Rectangle {
-    in property <string> icon;
+    in property <image> icon;
     in property <string> title;
     in property <bool> available;
     out property <bool> hovered: root.available && touch.has-hover;
     callback clicked();
 
+    height: 50px;
     border-radius: 8px;
-    background: root.available && touch.has-hover ? #05df7216 : transparent;
+    background: root.available && touch.has-hover ? #13f28716 : transparent;
     opacity: root.available ? 1.0 : 0.42;
     animate background { duration: 150ms; easing: ease-out; }
 
@@ -329,8 +327,8 @@ component SourceDashedCard inherits Rectangle {
         width: parent.width;
         height: parent.height;
         stroke: focus.has-focus ? Theme.foreground
-            : root.available && touch.has-hover ? Theme.good
-            : Theme.border;
+            : root.available && touch.has-hover ? Theme.accent
+            : #38383d;
     }
 
     focus := FocusScope {
@@ -351,17 +349,20 @@ component SourceDashedCard inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 10px;
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
 
-        Glyph {
-            text: root.icon;
-            width: 18px;
-            color: root.available && touch.has-hover ? Theme.good : Theme.low-contrast;
+        Image {
+            width: 20px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            colorize: root.available && touch.has-hover ? Theme.accent : Theme.text-60;
         }
         Text {
             text: root.title;
+            font-size: 13px;
             color: Theme.foreground;
             font-weight: 500;
             overflow: elide;
@@ -371,7 +372,7 @@ component SourceDashedCard inherits Rectangle {
         if !root.available: Text {
             text: "Sem dados";
             font-size: 12px;
-            color: Theme.low-contrast;
+            color: Theme.text-40;
             vertical-alignment: center;
         }
     }
@@ -416,51 +417,64 @@ export component Overview inherits VerticalLayout {
 
     ProfileBar { }
 
-    // Container centralizado para os dois painéis e a seta central
+    // Container centralizado na horizontal e vertical para os dois painéis e a seta central.
     Rectangle {
         vertical-stretch: 1;
-        min-height: 280px;
 
-        property <length> pair-width: min(self.width, 1020px);
+        property <length> panel-h: 484px;
+        property <length> pair-w: 440px + 16px + 48px + 16px + 320px;
 
         HorizontalLayout {
-            x: (parent.width - parent.pair-width) / 2;
-            width: parent.pair-width;
-            height: parent.height;
-            spacing: 12px;
+            x: (parent.width - parent.pair-w) / 2;
+            y: max(0px, (parent.height - parent.panel-h) / 2);
+            width: parent.pair-w;
+            height: parent.panel-h;
+            spacing: 16px;
 
-            // Painel esquerdo (~440px base, cresce proporcionalmente)
+            // Painel esquerdo: 440px, 7 linhas de 54px, altura pelo conteúdo (~484px).
             Rectangle {
-                horizontal-stretch: 44;
-                min-width: 240px;
+                width: 440px;
+                height: parent.height;
                 background: Theme.card;
                 border-radius: Theme.radius;
-                border-width: 1px;
+                border-width: Theme.card-border-width;
                 border-color: Theme.border;
 
                 VerticalLayout {
-                    padding: 14px;
-                    spacing: 6px;
+                    padding: 16px;
+                    spacing: 10px;
 
                     MyConfigHeader { }
 
                     Rectangle {
                         height: 1px;
-                        background: Theme.border;
+                        background: #ffffff14;
                     }
 
-                    VerticalLayout {
-                        spacing: 4px;
+                    // Área das linhas com divisória vertical contínua.
+                    Rectangle {
                         vertical-stretch: 1;
 
-                        for category[i] in Categories.items: MyConfigRow {
-                            vertical-stretch: 1;
-                            min-height: 28px;
-                            icon: category.icon;
-                            title: category.title;
-                            origin: Pro.origins[i];
-                            flash: root.flash-index == i || (root.flash-index == -1 && Pro.available[i]);
-                            clicked => { root.inspect(i); }
+                        // Divisória vertical contínua entre categoria e origem.
+                        Rectangle {
+                            x: 160px;
+                            y: 0px;
+                            width: 1px;
+                            height: parent.height;
+                            background: #ffffff14;
+                        }
+
+                        VerticalLayout {
+                            spacing: 4px;
+                            alignment: start;
+
+                            for category[i] in Categories.items: MyConfigRow {
+                                icon: category.icon;
+                                title: category.title;
+                                origin: Pro.origins[i];
+                                flash: root.flash-index == i || (root.flash-index == -1 && Pro.available[i]);
+                                clicked => { root.inspect(i); }
+                            }
                         }
                     }
                 }
@@ -469,7 +483,7 @@ export component Overview inherits VerticalLayout {
             // Seta redonda central "←"
             Rectangle {
                 width: 48px;
-                horizontal-stretch: 0;
+                height: parent.height;
 
                 arrow-btn := Rectangle {
                     width: 42px;
@@ -480,9 +494,9 @@ export component Overview inherits VerticalLayout {
                     border-width: 1px;
                     property <bool> highlight: root.any-available && (root.source-hovered || arrow-touch.has-hover);
                     border-color: arrow-focus.has-focus ? Theme.foreground
-                        : self.highlight ? Theme.good
-                        : Theme.border;
-                    background: self.highlight ? #05df7222 : Theme.card;
+                        : self.highlight ? Theme.accent
+                        : #ffffff1c;
+                    background: self.highlight ? #13f28722 : Theme.card;
                     opacity: root.any-available ? 1.0 : 0.4;
                     animate background { duration: 150ms; easing: ease-out; }
                     animate border-color { duration: 150ms; easing: ease-out; }
@@ -522,7 +536,7 @@ export component Overview inherits VerticalLayout {
                         text: "←";
                         font-size: 18px;
                         font-weight: 600;
-                        color: arrow-btn.highlight ? Theme.good : Theme.foreground;
+                        color: arrow-btn.highlight ? Theme.accent : Theme.foreground;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         animate color { duration: 150ms; easing: ease-out; }
@@ -530,18 +544,18 @@ export component Overview inherits VerticalLayout {
                 }
             }
 
-            // Painel direito (~320px base, seletor de jogador + 7 cartões tracejados)
+            // Painel direito: 320px, cartões de 50px, gap 8px, mesma altura do esquerdo (~484px).
             Rectangle {
-                horizontal-stretch: 32;
-                min-width: 210px;
+                width: 320px;
+                height: parent.height;
                 background: Theme.card;
                 border-radius: Theme.radius;
-                border-width: 1px;
+                border-width: Theme.card-border-width;
                 border-color: Theme.border;
 
                 VerticalLayout {
-                    padding: 14px;
-                    spacing: 10px;
+                    padding: 16px;
+                    spacing: 18px;
 
                     ComboBox {
                         height: 36px;
@@ -552,13 +566,10 @@ export component Overview inherits VerticalLayout {
                     }
 
                     VerticalLayout {
-                        spacing: 6px;
-                        vertical-stretch: 1;
+                        spacing: 8px;
+                        alignment: start;
 
-                        // 7 cartões explícitos para rastrear hover em qualquer um sem perder reatividade
                         c0 := SourceDashedCard {
-                            vertical-stretch: 1;
-                            min-height: 28px;
                             icon: Categories.items[0].icon;
                             title: Categories.items[0].title;
                             available: Pro.available[0];
@@ -566,8 +577,6 @@ export component Overview inherits VerticalLayout {
                             clicked => { Pro.copy-category(0); root.trigger-flash(0); }
                         }
                         c1 := SourceDashedCard {
-                            vertical-stretch: 1;
-                            min-height: 28px;
                             icon: Categories.items[1].icon;
                             title: Categories.items[1].title;
                             available: Pro.available[1];
@@ -575,8 +584,6 @@ export component Overview inherits VerticalLayout {
                             clicked => { Pro.copy-category(1); root.trigger-flash(1); }
                         }
                         c2 := SourceDashedCard {
-                            vertical-stretch: 1;
-                            min-height: 28px;
                             icon: Categories.items[2].icon;
                             title: Categories.items[2].title;
                             available: Pro.available[2];
@@ -584,8 +591,6 @@ export component Overview inherits VerticalLayout {
                             clicked => { Pro.copy-category(2); root.trigger-flash(2); }
                         }
                         c3 := SourceDashedCard {
-                            vertical-stretch: 1;
-                            min-height: 28px;
                             icon: Categories.items[3].icon;
                             title: Categories.items[3].title;
                             available: Pro.available[3];
@@ -593,8 +598,6 @@ export component Overview inherits VerticalLayout {
                             clicked => { Pro.copy-category(3); root.trigger-flash(3); }
                         }
                         c4 := SourceDashedCard {
-                            vertical-stretch: 1;
-                            min-height: 28px;
                             icon: Categories.items[4].icon;
                             title: Categories.items[4].title;
                             available: Pro.available[4];
@@ -602,8 +605,6 @@ export component Overview inherits VerticalLayout {
                             clicked => { Pro.copy-category(4); root.trigger-flash(4); }
                         }
                         c5 := SourceDashedCard {
-                            vertical-stretch: 1;
-                            min-height: 28px;
                             icon: Categories.items[5].icon;
                             title: Categories.items[5].title;
                             available: Pro.available[5];
@@ -611,8 +612,6 @@ export component Overview inherits VerticalLayout {
                             clicked => { Pro.copy-category(5); root.trigger-flash(5); }
                         }
                         c6 := SourceDashedCard {
-                            vertical-stretch: 1;
-                            min-height: 28px;
                             icon: Categories.items[6].icon;
                             title: Categories.items[6].title;
                             available: Pro.available[6];
@@ -625,7 +624,7 @@ export component Overview inherits VerticalLayout {
         }
     }
 
-    // Rodapé: "Role para baixo" centralizado com seta balançando + nota
+    // Rodapé: "Role para baixo" centralizado com seta balançando + nota.
     VerticalLayout {
         spacing: 2px;
         alignment: center;
@@ -649,7 +648,7 @@ export component Overview inherits VerticalLayout {
                     text: "Role para baixo";
                     font-size: 13px;
                     font-weight: 500;
-                    color: hint-touch.has-hover ? Theme.foreground : Theme.low-contrast;
+                    color: hint-touch.has-hover ? Theme.foreground : Theme.text-60;
                     vertical-alignment: center;
                 }
                 Rectangle {
@@ -659,7 +658,7 @@ export component Overview inherits VerticalLayout {
                         text: "↓";
                         y: 3px + root.bob-offset;
                         font-size: 14px;
-                        color: hint-touch.has-hover ? Theme.foreground : Theme.low-contrast;
+                        color: hint-touch.has-hover ? Theme.foreground : Theme.text-60;
                         horizontal-alignment: center;
                     }
                 }
@@ -669,7 +668,7 @@ export component Overview inherits VerticalLayout {
         Text {
             text: "O perfil ainda não é aplicado ao CS2.";
             font-size: 12px;
-            color: #ffffff66;
+            color: Theme.text-40;
             horizontal-alignment: center;
         }
     }

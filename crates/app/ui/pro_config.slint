@@ -1,8 +1,8 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Notice } from "components.slint";
-import { Pro, ProfileItem } from "pro_config_model.slint";
-import { Categories, Glyph, IconButton, ProfileAvatar } from "pro_config_shared.slint";
+import { Pro } from "pro_config_model.slint";
+import { Categories, IconButton, ProfileAvatar } from "pro_config_shared.slint";
 import { Overview } from "pro_config_overview.slint";
 import { ProEditors } from "pro_config_editors.slint";
 
@@ -36,7 +36,7 @@ component FloatingBar inherits Rectangle {
         height: 46px;
         background: Theme.card;
         border-radius: 14px;
-        border-width: 1px;
+        border-width: Theme.card-border-width;
         border-color: Theme.border;
 
         bar-layout := HorizontalLayout {
@@ -53,7 +53,7 @@ component FloatingBar inherits Rectangle {
                 width: 1px;
                 height: 20px;
                 y: (parent.height - self.height) / 2;
-                background: Theme.border;
+                background: #ffffff1a;
             }
 
             HorizontalLayout {
@@ -65,7 +65,7 @@ component FloatingBar inherits Rectangle {
                     border-radius: 9px;
                     border-width: cfocus.has-focus ? 1px : 0px;
                     border-color: Theme.foreground;
-                    background: Pro.category == i ? Theme.card-hover
+                    background: Pro.category == i ? #2b2b2d
                         : ctouch.has-hover ? #ffffff14
                         : transparent;
 
@@ -90,10 +90,13 @@ component FloatingBar inherits Rectangle {
                         clicked => { Pro.select-category(i); }
                     }
 
-                    Glyph {
-                        text: category.icon;
-                        font-size: 15px;
-                        color: Pro.category == i ? Theme.foreground : Theme.low-contrast;
+                    Image {
+                        width: 18px;
+                        height: 18px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        source: category.icon;
+                        colorize: Pro.category == i ? Theme.accent : Theme.text-60;
                     }
                 }
             }
@@ -102,7 +105,7 @@ component FloatingBar inherits Rectangle {
                 width: 1px;
                 height: 20px;
                 y: (parent.height - self.height) / 2;
-                background: Theme.border;
+                background: #ffffff1a;
             }
 
             IconButton {
@@ -144,7 +147,7 @@ component ValuesList inherits Rectangle {
                     for row in Pro.rows: Rectangle {
                         background: Theme.card;
                         border-radius: Theme.radius;
-                        border-width: 1px;
+                        border-width: Theme.card-border-width;
                         border-color: Theme.border;
 
                         HorizontalLayout {
@@ -157,7 +160,7 @@ component ValuesList inherits Rectangle {
                             Text {
                                 text: row.label;
                                 width: min(260px, parent.width * 0.45);
-                                color: Theme.low-contrast;
+                                color: Theme.text-60;
                                 wrap: word-wrap;
                                 vertical-alignment: center;
                             }
@@ -223,7 +226,10 @@ component EditorPage inherits VerticalLayout {
 }
 
 component Pages inherits Rectangle {
-    property <bool> on-editor;
+    in property <int> open-editor-nonce;
+    callback editor-opened();
+
+    property <bool> on-editor: root.open-editor-nonce > 0;
     // Animação em 0..1 desacoplada da altura para nunca animar no redimensionamento.
     property <float> page-progress: root.on-editor ? 1.0 : 0.0;
     animate page-progress {
@@ -233,6 +239,21 @@ component Pages inherits Rectangle {
 
     property <bool> locked;
     property <length> wheel-accum: 0px;
+
+    init => {
+        if (root.open-editor-nonce > 0) {
+            root.on-editor = true;
+            root.editor-opened();
+        }
+    }
+
+    changed open-editor-nonce => {
+        if (root.open-editor-nonce > 0) {
+            root.locked = false;
+            root.on-editor = true;
+            root.editor-opened();
+        }
+    }
 
     lock-timer := Timer {
         interval: 800ms;
@@ -257,7 +278,7 @@ component Pages inherits Rectangle {
     clip: true;
 
     // Captura Page Down / Page Up quando o foco não está num campo de texto
-    keys := FocusScope {
+    FocusScope {
         key-pressed(event) => {
             if (event.text == Key.PageDown && !root.on-editor) {
                 root.go-to(true);
@@ -271,7 +292,7 @@ component Pages inherits Rectangle {
         }
     }
 
-    // Roda do mouse fora de painéis com rolagem ativa (eventos não consumidos sobem até aqui)
+    // Roda do mouse fora de painéis com rolagem ativa
     TouchArea {
         width: parent.width;
         height: parent.height;
@@ -325,6 +346,9 @@ component Pages inherits Rectangle {
 }
 
 export component ProConfigScreen inherits VerticalLayout {
+    in property <int> open-editor-nonce;
+    callback editor-opened();
+
     init => { Pro.refresh(); }
     spacing: 8px;
 
@@ -339,5 +363,7 @@ export component ProConfigScreen inherits VerticalLayout {
     }
     if Pro.profiles.length > 0: Pages {
         vertical-stretch: 1;
+        open-editor-nonce: root.open-editor-nonce;
+        editor-opened => { root.editor-opened(); }
     }
 }

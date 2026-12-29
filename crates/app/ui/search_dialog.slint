@@ -1,0 +1,252 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Search, SearchResult } from "search_model.slint";
+
+component ResultIcon inherits Image {
+    in property <string> title;
+    width: 18px;
+    height: 18px;
+    source: root.title == "Início" ? @image-url("assets/icons/home.svg")
+        : root.title == "Configurações" ? @image-url("assets/icons/gear.svg")
+        : root.title == "FPS+" ? @image-url("assets/icons/bolt.svg")
+        : root.title == "PRO Config" || root.title == "Mira" ? @image-url("assets/icons/target.svg")
+        : root.title == "Clips" ? @image-url("assets/icons/clapperboard.svg")
+        : root.title == "Ranking" ? @image-url("assets/icons/podium.svg")
+        : root.title == "Times" ? @image-url("assets/icons/users.svg")
+        : root.title == "Partidas" ? @image-url("assets/icons/medal.svg")
+        : root.title == "Notícias" ? @image-url("assets/icons/newspaper.svg")
+        : root.title == "Viewmodel" ? @image-url("assets/icons/eye-frame.svg")
+        : root.title == "Vídeo" ? @image-url("assets/icons/fullscreen.svg")
+        : root.title == "HUD" ? @image-url("assets/icons/blocks.svg")
+        : root.title == "Radar" ? @image-url("assets/icons/dot-globe.svg")
+        : root.title == "Atalhos" ? @image-url("assets/icons/keyboard.svg")
+        : @image-url("assets/icons/gear.svg");
+}
+
+export component SearchDialog inherits Rectangle {
+    property <bool> is-open: Search.open;
+    property <int> selected: 0;
+    property <float> progress: root.is-open ? 1.0 : 0.0;
+    animate progress { duration: 200ms; easing: ease-out; }
+
+    changed is-open => {
+        if (root.is-open) {
+            root.selected = 0;
+            input.text = "";
+            Search.changed("");
+            input.focus();
+        }
+    }
+
+    function move-selection(delta: int) {
+        if (Search.results.length > 0) {
+            root.selected = clamp(root.selected + delta, 0, Search.results.length - 1);
+        }
+    }
+
+    function confirm() {
+        if (Search.results.length > 0 && root.selected >= 0 && root.selected < Search.results.length) {
+            Search.choose(Search.results[root.selected].index);
+        }
+    }
+
+    visible: root.progress > 0.001;
+    opacity: root.progress;
+    background: #000000a6;
+
+    // Clique no véu fecha a busca.
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => { Search.open = false; }
+    }
+
+    // Caixa centralizada no topo com escala 95 -> 100% em 200ms.
+    box := Rectangle {
+        property <float> scale: 0.95 + 0.05 * root.progress;
+        width: 600px * self.scale;
+        height: min(480px, 56px + max(72px, results-list.preferred-height + 16px)) * self.scale;
+        x: (parent.width - self.width) / 2;
+        y: 84px;
+        background: #212124;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: #ffffff14;
+        drop-shadow-color: #00000099;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        clip: true;
+
+        // Absorve cliques dentro da caixa.
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+        }
+
+        VerticalLayout {
+            // Campo de 48px no topo.
+            Rectangle {
+                height: 48px;
+                background: transparent;
+
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
+
+                    Image {
+                        width: 18px;
+                        height: 18px;
+                        y: (parent.height - self.height) / 2;
+                        source: @image-url("assets/icons/search.svg");
+                        colorize: Theme.text-40;
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+
+                        if input.text == "": Text {
+                            text: "Digite para buscar...";
+                            font-size: 14px;
+                            color: Theme.text-25;
+                            vertical-alignment: center;
+                        }
+
+                        input := TextInput {
+                            width: parent.width;
+                            height: parent.height;
+                            font-size: 14px;
+                            color: Theme.foreground;
+                            single-line: true;
+                            vertical-alignment: center;
+                            accessible-label: "Digite para buscar";
+                            edited => {
+                                root.selected = 0;
+                                Search.changed(self.text);
+                            }
+                            key-pressed(event) => {
+                                if (event.text == Key.Escape) {
+                                    Search.open = false;
+                                    return accept;
+                                }
+                                if (event.text == Key.DownArrow) {
+                                    root.move-selection(1);
+                                    return accept;
+                                }
+                                if (event.text == Key.UpArrow) {
+                                    root.move-selection(-1);
+                                    return accept;
+                                }
+                                if (event.text == Key.Return) {
+                                    root.confirm();
+                                    return accept;
+                                }
+                                reject
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: 34px;
+                        height: 22px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 5px;
+                        border-width: 1px;
+                        border-color: #ffffff14;
+                        background: #ffffff0a;
+
+                        Text {
+                            text: "Esc";
+                            font-size: 11px;
+                            color: Theme.text-40;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: #ffffff12;
+            }
+
+            ScrollView {
+                vertical-stretch: 1;
+                content-width: self.visible-width;
+
+                results-list := VerticalLayout {
+                    padding: 8px;
+                    spacing: 2px;
+                    alignment: start;
+
+                    if Search.results.length == 0: Rectangle {
+                        height: 64px;
+                        Text {
+                            text: "Nenhum resultado encontrado.";
+                            font-size: 13px;
+                            color: Theme.text-40;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    // Altura explícita para evitar bug do `for` com `if` interno no Slint 1.19.
+                    for res[i] in Search.results: Rectangle {
+                        property <bool> show-group: i == 0 || Search.results[i - 1].group != res.group;
+                        property <bool> is-selected: root.selected == i;
+                        height: self.show-group ? 68px : 40px;
+
+                        Text {
+                            visible: parent.show-group;
+                            x: 12px;
+                            y: 6px;
+                            height: 20px;
+                            text: res.group;
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: Theme.text-40;
+                            vertical-alignment: center;
+                        }
+
+                        Rectangle {
+                            x: 0px;
+                            y: parent.show-group ? 28px : 0px;
+                            width: parent.width;
+                            height: 40px;
+                            border-radius: 8px;
+                            background: parent.is-selected || row-touch.has-hover ? #2e2e30 : transparent;
+
+                            row-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                moved => { root.selected = i; }
+                                clicked => { Search.choose(res.index); }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 12px;
+
+                                ResultIcon {
+                                    title: res.title;
+                                    y: (parent.height - self.height) / 2;
+                                    colorize: root.selected == i ? Theme.accent : Theme.text-60;
+                                }
+
+                                Text {
+                                    text: res.title;
+                                    font-size: 13px;
+                                    font-weight: 500;
+                                    color: root.selected == i ? Theme.foreground : Theme.text-85;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

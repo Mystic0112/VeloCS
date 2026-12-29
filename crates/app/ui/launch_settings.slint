@@ -1,0 +1,308 @@
+import { Theme } from "theme.slint";
+import { ModeBadge, Switch } from "components.slint";
+import { GameMode, Settings } from "settings_model.slint";
+
+component ModeOption inherits Rectangle {
+    in property <GameMode> mode;
+    in property <string> title;
+    property <bool> selected: Settings.mode == root.mode;
+
+    height: 74px;
+    horizontal-stretch: 1;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent
+        : focus.has-focus ? Theme.text-60
+        : touch.has-hover ? #ffffff24
+        : #ffffff12;
+    background: root.selected ? #13f28718
+        : touch.has-hover ? #ffffff0a
+        : #1a1a1d;
+    animate background { duration: 150ms; easing: ease-out; }
+    animate border-color { duration: 150ms; easing: ease-out; }
+
+    accessible-role: button;
+    accessible-label: "Modo de jogo " + root.title;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { Settings.change-mode(root.mode); }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                Settings.change-mode(root.mode);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Settings.change-mode(root.mode); }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 6px;
+
+        HorizontalLayout {
+            alignment: center;
+            ModeBadge {
+                mode: root.mode;
+                size: 28px;
+                active: root.selected;
+            }
+        }
+
+        Text {
+            text: root.title;
+            font-size: 12px;
+            font-weight: root.selected ? 600 : 500;
+            color: root.selected ? Theme.foreground : Theme.text-60;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+component VibranceSlider inherits Rectangle {
+    in property <int> value: 75;
+    in property <bool> enabled: true;
+    callback changed(int);
+
+    property <float> ratio: clamp((root.value - 50.0) / 50.0, 0.0, 1.0);
+
+    function apply(px: length) {
+        if (root.width > 16px) {
+            let t = clamp((px - 8px) / (root.width - 16px), 0.0, 1.0);
+            let next = clamp(round(50.0 + t * 50.0), 50, 100);
+            if (next != root.value) {
+                root.changed(next);
+            }
+        }
+    }
+
+    height: 24px;
+    opacity: root.enabled ? 1.0 : 0.35;
+
+    accessible-role: slider;
+    accessible-label: "Nível de saturação";
+    accessible-enabled: root.enabled;
+    accessible-value-minimum: 50;
+    accessible-value-maximum: 100;
+    accessible-value: root.value + "%";
+
+    Rectangle {
+        x: 8px;
+        y: (parent.height - 4px) / 2;
+        width: max(0px, parent.width - 16px);
+        height: 4px;
+        border-radius: 2px;
+        background: #ffffff20;
+
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width * root.ratio;
+            height: parent.height;
+            border-radius: 2px;
+            background: root.enabled ? Theme.on : Theme.text-40;
+        }
+    }
+
+    Rectangle {
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        x: (parent.width - 14px) * root.ratio;
+        y: (parent.height - 14px) / 2;
+        background: #ffffff;
+        border-width: focus.has-focus ? 2px : 1px;
+        border-color: focus.has-focus ? Theme.on : #00000055;
+    }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow || event.text == Key.DownArrow) {
+                root.changed(max(50, root.value - 5));
+                return accept;
+            }
+            if (event.text == Key.RightArrow || event.text == Key.UpArrow) {
+                root.changed(min(100, root.value + 5));
+                return accept;
+            }
+            reject
+        }
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                focus.focus();
+                root.apply(self.mouse-x);
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.apply(self.mouse-x);
+            }
+        }
+    }
+}
+
+export component LaunchSettingsContent inherits VerticalLayout {
+    property <bool> vibrance-on: Settings.saturation >= 50;
+    property <int> last-vibrance: 75;
+
+    spacing: 18px;
+    alignment: start;
+
+    // Modo de jogo
+    VerticalLayout {
+        spacing: 8px;
+
+        Text {
+            text: "Modo de jogo";
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.text-85;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            ModeOption { mode: GameMode.steam; title: "Steam"; }
+            ModeOption { mode: GameMode.gamersclub; title: "GamersClub"; }
+            ModeOption { mode: GameMode.faceit; title: "Faceit"; }
+        }
+    }
+
+    // Saturação (Vibrance)
+    VerticalLayout {
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                text: "Saturação (Vibrance)";
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.text-85;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            if root.vibrance-on: Text {
+                text: Settings.saturation + "%";
+                font-size: 12px;
+                font-weight: 600;
+                color: Theme.on;
+                vertical-alignment: center;
+            }
+
+            Switch {
+                checked: root.vibrance-on;
+                label: "Ativar saturação (Vibrance)";
+                toggled(on) => {
+                    if (on) {
+                        Settings.change-saturation(root.last-vibrance);
+                    } else {
+                        if (Settings.saturation >= 50) {
+                            root.last-vibrance = Settings.saturation;
+                        }
+                        Settings.change-saturation(0);
+                    }
+                }
+            }
+        }
+
+        VibranceSlider {
+            value: root.vibrance-on ? Settings.saturation : root.last-vibrance;
+            enabled: root.vibrance-on;
+            changed(v) => {
+                root.last-vibrance = v;
+                Settings.change-saturation(v);
+            }
+        }
+
+        Text {
+            text: "Aumenta a intensidade das cores enquanto o CS2 estiver aberto. Desligue para manter o padrão do monitor.";
+            font-size: 12px;
+            color: Theme.text-40;
+            wrap: word-wrap;
+        }
+    }
+
+    // Minimizar com o jogo aberto
+    HorizontalLayout {
+        spacing: 12px;
+
+        Text {
+            text: "Minimizar o VeloCS com o jogo aberto";
+            font-size: 13px;
+            font-weight: 500;
+            color: Theme.text-85;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+
+        Switch {
+            y: (parent.height - self.height) / 2;
+            checked: Settings.minimize-with-game;
+            label: "Minimizar o VeloCS com o jogo aberto";
+            toggled(v) => { Settings.change-minimize-with-game(v); }
+        }
+    }
+}
+
+export component LaunchSettingsPopover inherits Rectangle {
+    in-out property <bool> open;
+
+    visible: root.open;
+
+    // Clique fora fecha o painel.
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.open = false; }
+    }
+
+    panel := Rectangle {
+        x: 240px;
+        y: 124px;
+        width: 360px;
+        height: content.preferred-height + 40px;
+        background: #212124;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: #ffffff14;
+        drop-shadow-color: #00000088;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+
+        // Absorve cliques dentro do painel para não fechar.
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+        }
+
+        content := VerticalLayout {
+            padding: 20px;
+            spacing: 16px;
+
+            Text {
+                text: "Configurações de inicialização";
+                font-size: 15px;
+                font-weight: 600;
+                color: Theme.foreground;
+            }
+
+            LaunchSettingsContent { }
+        }
+    }
+}

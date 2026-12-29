@@ -6,42 +6,21 @@ import { Benchmark } from "benchmark.slint";
 import { Fps, FpsScreen, FpsView, StatusItem } from "fps.slint";
 import { Pro, ProfileItem, ValueRow, AimPart } from "pro_config_model.slint";
 import { ProConfigScreen } from "pro_config.slint";
-
-export { Backend, Benchmark, Fps, FpsView, Nav, Screen, ScreenInfo, StatusItem, Tone, Pro, ProfileItem, ValueRow, AimPart }
 import { GameMode, Settings, WindowsStartup } from "settings_model.slint";
 import { Play, PlayState } from "play_model.slint";
 import { Search, SearchResult } from "search_model.slint";
-
-export { GameMode, Play, PlayState, Search, SearchResult, Settings, WindowsStartup }
 import { Login, LoginScreen, LoginView } from "login.slint";
+import { TopBar, WindowChrome } from "topbar.slint";
+import { LaunchSettingsPopover } from "launch_settings.slint";
+import { SearchDialog } from "search_dialog.slint";
+import { SettingsScreen } from "settings_screen.slint";
+import { HomeScreen } from "home_screen.slint";
 
-export { Login, LoginView }
-
-component Line inherits HorizontalLayout {
-    in property <string> label;
-    in property <string> value;
-    spacing: 12px;
-
-    Text {
-        text: root.label;
-        width: 130px;
-        color: Theme.low-contrast;
-    }
-
-    Text {
-        text: root.value;
-        overflow: elide;
-        horizontal-stretch: 1;
-    }
-}
-
-component HomeScreen inherits VerticalLayout {
-    spacing: 8px;
-    alignment: start;
-
-    Line { label: "Versão"; value: Backend.version; }
-    Line { label: "Canal"; value: Backend.channel; }
-    Line { label: "Pasta de dados"; value: Backend.data-dir; }
+export {
+    AimPart, Backend, Benchmark, Fps, FpsView, GameMode, Login, LoginView,
+    Nav, Play, PlayState, Pro, ProfileItem, Screen, ScreenInfo, Search,
+    SearchResult, Settings, StatusItem, Theme, Tone, ValueRow, WindowChrome,
+    WindowsStartup,
 }
 
 component PendingScreen inherits VerticalLayout {
@@ -50,52 +29,128 @@ component PendingScreen inherits VerticalLayout {
 
     Text {
         text: "Tela ainda não implementada (" + root.epic + ").";
-        color: Theme.low-contrast;
+        color: Theme.text-60;
     }
 }
 
 export component MainWindow inherits Window {
-    title: "CSClient-rs";
+    in-out property <int> open-editor-nonce: 0;
+    property <bool> launch-settings-open: false;
+
+    title: "VeloCS";
+    icon: @image-url("assets/velocs-logo.svg");
+    no-frame: true;
     preferred-width: 1400px;
     preferred-height: 864px;
-    min-width: 900px;
-    min-height: 560px;
-    background: Theme.background;
-    default-font-family: "Segoe UI";
+    background: Theme.chrome;
+    default-font-family: Theme.font;
     default-font-size: 14px;
 
-    HorizontalLayout {
-        visible: !Login.presented;
-        Sidebar { }
+    // Atalhos globais: Ctrl+K (busca) e Esc (fecha busca ou popover).
+    FocusScope {
+        width: parent.width;
+        height: parent.height;
+
+        capture-key-pressed(event) => {
+            if (!Login.presented && event.modifiers.control && (event.text == "k" || event.text == "K")) {
+                root.launch-settings-open = false;
+                Search.open = !Search.open;
+                return accept;
+            }
+            if (event.text == Key.Escape) {
+                if (Search.open) {
+                    Search.open = false;
+                    return accept;
+                }
+                if (root.launch-settings-open) {
+                    root.launch-settings-open = false;
+                    return accept;
+                }
+            }
+            reject
+        }
 
         VerticalLayout {
-            horizontal-stretch: 1;
-            padding: 32px;
-            spacing: 24px;
-
-            Text {
-                text: Nav.info(Nav.current).title;
-                font-size: 24px;
-                font-weight: 600;
-                color: Theme.foreground;
-                accessible-role: text;
+            TopBar {
+                show-search: !Login.presented;
             }
 
-            if Nav.current == Screen.home: HomeScreen {
+            // Conteúdo principal do app.
+            HorizontalLayout {
+                visible: !Login.presented;
                 vertical-stretch: 1;
+
+                Sidebar {
+                    launch-settings-open: root.launch-settings-open;
+                    toggle-launch-settings => {
+                        root.launch-settings-open = !root.launch-settings-open;
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: Theme.background;
+                    border-top-left-radius: 14px;
+                    clip: true;
+
+                    VerticalLayout {
+                        padding: 28px;
+                        spacing: 20px;
+
+                        Text {
+                            text: Nav.info(Nav.current).title;
+                            font-size: 24px;
+                            font-weight: 600;
+                            color: Theme.foreground;
+                            accessible-role: text;
+                        }
+
+                        if Nav.current == Screen.home: HomeScreen {
+                            vertical-stretch: 1;
+                        }
+                        if Nav.current == Screen.fps: FpsScreen {
+                            vertical-stretch: 1;
+                        }
+                        if Nav.current == Screen.pro-config: ProConfigScreen {
+                            vertical-stretch: 1;
+                            open-editor-nonce: root.open-editor-nonce;
+                            editor-opened => { root.open-editor-nonce = 0; }
+                        }
+                        if Nav.current == Screen.settings: SettingsScreen {
+                            vertical-stretch: 1;
+                        }
+                        if Nav.current != Screen.home && Nav.current != Screen.fps
+                            && Nav.current != Screen.pro-config && Nav.current != Screen.settings: PendingScreen {
+                            epic: Nav.info(Nav.current).epic;
+                            vertical-stretch: 1;
+                        }
+                    }
+                }
             }
-            if Nav.current == Screen.fps: FpsScreen {
+
+            // Tela de login sobre o fundo principal (mantendo a barra do topo).
+            if Login.presented: Rectangle {
                 vertical-stretch: 1;
-            }
-            if Nav.current == Screen.pro-config: ProConfigScreen {
-                vertical-stretch: 1;
-            }
-            if Nav.current != Screen.home && Nav.current != Screen.fps && Nav.current != Screen.pro-config: PendingScreen {
-                epic: Nav.info(Nav.current).epic;
-                vertical-stretch: 1;
+                background: Theme.background;
+
+                LoginScreen {
+                    width: parent.width;
+                    height: parent.height;
+                }
             }
         }
-    }
 
-    if Login.presented: LoginScreen { }
+        // Painel flutuante de Configurações de inicialização.
+        if !Login.presented: LaunchSettingsPopover {
+            width: parent.width;
+            height: parent.height;
+            open <=> root.launch-settings-open;
+        }
+
+        // Modal de busca (Ctrl+K).
+        if !Login.presented: SearchDialog {
+            width: parent.width;
+            height: parent.height;
+        }
+    }
 }

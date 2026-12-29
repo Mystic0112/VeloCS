@@ -2,18 +2,18 @@ import { Theme } from "theme.slint";
 
 export struct Category {
     title: string,
-    icon: string,
+    icon: image,
 }
 
 export global Categories {
     out property <[Category]> items: [
-        { title: "Mira", icon: "\u{e1d2}" },
-        { title: "Viewmodel", icon: "\u{e7f8}" },
-        { title: "Vídeo", icon: "\u{e7f4}" },
-        { title: "HUD", icon: "\u{e8a9}" },
-        { title: "Radar", icon: "\u{e707}" },
-        { title: "Atalhos", icon: "\u{e765}" },
-        { title: "Geral", icon: "\u{e962}" },
+        { title: "Mira", icon: @image-url("assets/icons/target.svg") },
+        { title: "Viewmodel", icon: @image-url("assets/icons/eye-frame.svg") },
+        { title: "Vídeo", icon: @image-url("assets/icons/fullscreen.svg") },
+        { title: "HUD", icon: @image-url("assets/icons/blocks.svg") },
+        { title: "Radar", icon: @image-url("assets/icons/dot-globe.svg") },
+        { title: "Atalhos", icon: @image-url("assets/icons/keyboard.svg") },
+        { title: "Geral", icon: @image-url("assets/icons/gear.svg") },
     ];
 }
 
@@ -46,8 +46,8 @@ export component IconButton inherits Rectangle {
     border-radius: root.round ? self.width / 2 : 8px;
     border-width: focus.has-focus ? 1px : 0px;
     border-color: Theme.low-contrast;
-    background: root.selected ? Theme.card-hover
-        : root.enabled && touch.has-hover ? Theme.card-hover
+    background: root.selected ? #2b2b2d
+        : root.enabled && touch.has-hover ? #2b2b2d
         : transparent;
     opacity: root.enabled ? 1 : 0.35;
 
@@ -114,42 +114,102 @@ export component ProfileAvatar inherits Rectangle {
     }
 }
 
-// Borda tracejada desenhada com segmentos curtos (Slint 1.19 não tem stroke-dasharray).
+// Borda tracejada com cantos arredondados (raio 8px).
 export component DashedBorder inherits Rectangle {
-    in property <color> stroke: Theme.border;
+    in property <color> stroke: #353539;
+    property <length> corner: 8px;
     property <length> dash: 6px;
     property <length> gap: 5px;
     property <length> step: self.dash + self.gap;
-    property <int> h-count: max(0, floor((root.width - 12px) / self.step));
-    property <int> v-count: max(0, floor((root.height - 12px) / self.step));
+    property <int> h-count: max(0, floor((root.width - 2 * self.corner - 4px) / self.step));
+    property <int> v-count: max(0, floor((root.height - 2 * self.corner - 4px) / self.step));
     background: transparent;
 
-    for i in root.h-count: Rectangle {
-        x: 6px + i * root.step;
+    // 4 cantos arredondados
+    Path {
+        x: 0px;
         y: 0px;
-        width: min(root.dash, max(0px, root.width - 6px - self.x));
+        width: root.corner;
+        height: root.corner;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 8;
+        viewbox-height: 8;
+        commands: "M 0.5 8 A 7.5 7.5 0 0 1 8 0.5";
+        stroke: root.stroke;
+        stroke-width: 1px;
+        fill: transparent;
+    }
+    Path {
+        x: parent.width - root.corner;
+        y: 0px;
+        width: root.corner;
+        height: root.corner;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 8;
+        viewbox-height: 8;
+        commands: "M 0 0.5 A 7.5 7.5 0 0 1 7.5 8";
+        stroke: root.stroke;
+        stroke-width: 1px;
+        fill: transparent;
+    }
+    Path {
+        x: parent.width - root.corner;
+        y: parent.height - root.corner;
+        width: root.corner;
+        height: root.corner;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 8;
+        viewbox-height: 8;
+        commands: "M 7.5 0 A 7.5 7.5 0 0 1 0 7.5";
+        stroke: root.stroke;
+        stroke-width: 1px;
+        fill: transparent;
+    }
+    Path {
+        x: 0px;
+        y: parent.height - root.corner;
+        width: root.corner;
+        height: root.corner;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 8;
+        viewbox-height: 8;
+        commands: "M 8 7.5 A 7.5 7.5 0 0 1 0.5 0";
+        stroke: root.stroke;
+        stroke-width: 1px;
+        fill: transparent;
+    }
+
+    // Traços retos horizontais e verticais entre os cantos
+    for i in root.h-count: Rectangle {
+        x: root.corner + 3px + i * root.step;
+        y: 0px;
+        width: min(root.dash, max(0px, root.width - root.corner - 3px - self.x));
         height: 1px;
         background: root.stroke;
     }
     for i in root.h-count: Rectangle {
-        x: 6px + i * root.step;
+        x: root.corner + 3px + i * root.step;
         y: root.height - 1px;
-        width: min(root.dash, max(0px, root.width - 6px - self.x));
+        width: min(root.dash, max(0px, root.width - root.corner - 3px - self.x));
         height: 1px;
         background: root.stroke;
     }
     for i in root.v-count: Rectangle {
         x: 0px;
-        y: 6px + i * root.step;
+        y: root.corner + 3px + i * root.step;
         width: 1px;
-        height: min(root.dash, max(0px, root.height - 6px - self.y));
+        height: min(root.dash, max(0px, root.height - root.corner - 3px - self.y));
         background: root.stroke;
     }
     for i in root.v-count: Rectangle {
         x: root.width - 1px;
-        y: 6px + i * root.step;
+        y: root.corner + 3px + i * root.step;
         width: 1px;
-        height: min(root.dash, max(0px, root.height - 6px - self.y));
+        height: min(root.dash, max(0px, root.height - root.corner - 3px - self.y));
         background: root.stroke;
     }
 }

@@ -24,7 +24,7 @@ use instance::Instance;
 mod ui {
     slint::include_modules!();
 }
-use ui::{Backend, MainWindow, Nav};
+use ui::{Backend, MainWindow, Nav, Pro, Search};
 
 fn main() -> Result<()> {
     let exe = env::current_exe().context("caminho do executável")?;
@@ -69,16 +69,27 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
     backend.set_data_dir(paths.user_data.to_string_lossy().as_ref().into());
     ui.global::<Nav>().on_info(screens::info);
 
+    window::connect(&ui);
     benchmark::connect(&ui);
     let profiles = pro_config::connect(&ui, paths);
     fps::connect(&ui, runtime.handle().clone());
     prefs::connect(&ui, build, paths);
     play::connect(&ui, runtime.handle());
     search::connect(&ui);
+    let weak = ui.as_weak();
+    ui.global::<Search>()
+        .on_open_config_section(move |section| {
+            if let Some(ui) = weak.upgrade() {
+                ui.global::<Pro>().invoke_select_category(section);
+                let next = ui.get_open_editor_nonce().wrapping_add(1).max(1);
+                ui.set_open_editor_nonce(next);
+            }
+        });
     login::connect(&ui, runtime.handle().clone(), paths);
 
     navigate(&ui, &launch);
     ui.show()?;
+    window::disable_resize(ui.window());
     if launch.background {
         ui.window().set_minimized(true);
     }

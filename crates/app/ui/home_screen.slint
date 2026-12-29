@@ -1,0 +1,265 @@
+import { Theme } from "theme.slint";
+import { Button, Card } from "components.slint";
+import { Nav, Screen } from "nav.slint";
+import { Pro } from "pro_config_model.slint";
+import { ProfileAvatar } from "pro_config_shared.slint";
+
+component ShortcutCard inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <image> icon;
+    in property <Screen> screen;
+
+    height: 156px;
+    horizontal-stretch: 1;
+    border-radius: Theme.radius;
+    border-width: Theme.card-border-width;
+    border-color: focus.has-focus ? Theme.text-60
+        : touch.has-hover ? #2a2a2e
+        : Theme.border;
+    background: touch.has-hover ? Theme.card-hover : Theme.card;
+    animate background { duration: 150ms; easing: ease-out; }
+    animate border-color { duration: 150ms; easing: ease-out; }
+
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-action-default => { Nav.current = root.screen; }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                Nav.current = root.screen;
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Nav.current = root.screen; }
+    }
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        alignment: start;
+
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            background: touch.has-hover ? #13f28722 : #ffffff0c;
+            animate background { duration: 150ms; easing: ease-out; }
+
+            Image {
+                width: 22px;
+                height: 22px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: root.icon;
+                colorize: touch.has-hover ? Theme.accent : Theme.text-60;
+                animate colorize { duration: 150ms; easing: ease-out; }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+
+            Text {
+                text: root.title;
+                font-size: 16px;
+                font-weight: 600;
+                color: Theme.foreground;
+            }
+
+            Text {
+                text: root.subtitle;
+                font-size: 12px;
+                color: Theme.text-40;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+export component HomeScreen inherits VerticalLayout {
+    init => {
+        if (Pro.profiles.length == 0) {
+            Pro.refresh();
+        }
+    }
+
+    spacing: 20px;
+    alignment: start;
+
+    // Linha superior: FPS+ e PRO Config.
+    HorizontalLayout {
+        spacing: 20px;
+
+        Card {
+            horizontal-stretch: 1;
+            min-height: 200px;
+
+            VerticalLayout {
+                padding: 4px;
+                spacing: 14px;
+                vertical-stretch: 1;
+
+                HorizontalLayout {
+                    spacing: 10px;
+
+                    Image {
+                        width: 22px;
+                        height: 22px;
+                        y: (parent.height - self.height) / 2;
+                        source: @image-url("assets/icons/bolt.svg");
+                        colorize: Theme.accent;
+                    }
+
+                    Text {
+                        text: "FPS+";
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: Theme.foreground;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Text {
+                    text: "Ajustes de sistema e hardware para estabilidade e desempenho no CS2.";
+                    font-size: 13px;
+                    color: Theme.text-60;
+                    wrap: word-wrap;
+                }
+
+                Rectangle { vertical-stretch: 1; }
+
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: "Abrir FPS+";
+                        clicked => { Nav.current = Screen.fps; }
+                    }
+                }
+            }
+        }
+
+        Card {
+            horizontal-stretch: 1;
+            min-height: 200px;
+
+            VerticalLayout {
+                padding: 4px;
+                spacing: 14px;
+                vertical-stretch: 1;
+
+                HorizontalLayout {
+                    spacing: 10px;
+
+                    Image {
+                        width: 22px;
+                        height: 22px;
+                        y: (parent.height - self.height) / 2;
+                        source: @image-url("assets/icons/target.svg");
+                        colorize: Theme.accent;
+                    }
+
+                    Text {
+                        text: "PRO Config";
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: Theme.foreground;
+                        vertical-alignment: center;
+                    }
+                }
+
+                if Pro.profiles.length > 0: HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+
+                    for profile[i] in Pro.profiles: Rectangle {
+                        width: 40px;
+                        height: 40px;
+                        border-radius: 20px;
+                        border-width: pfocus.has-focus ? 1px : 0px;
+                        border-color: Theme.text-60;
+
+                        accessible-role: button;
+                        accessible-label: "Ativar perfil " + profile.name;
+                        accessible-checkable: true;
+                        accessible-checked: profile.active;
+                        accessible-action-default => { Pro.activate(i); }
+
+                        pfocus := FocusScope {
+                            key-pressed(event) => {
+                                if (event.text == Key.Return || event.text == Key.Space) {
+                                    Pro.activate(i);
+                                    return accept;
+                                }
+                                reject
+                            }
+                        }
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Pro.activate(i); }
+                        }
+
+                        ProfileAvatar {
+                            x: 1px;
+                            y: 1px;
+                            size: 38px;
+                            initials: profile.initials;
+                            tint: profile.tint;
+                            active: profile.active;
+                        }
+                    }
+                }
+
+                if Pro.profiles.length == 0: Text {
+                    text: "Gerencie seus perfis de mira, viewmodel, vídeo e atalhos.";
+                    font-size: 13px;
+                    color: Theme.text-60;
+                    wrap: word-wrap;
+                }
+
+                Rectangle { vertical-stretch: 1; }
+
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: "Abrir PRO Config";
+                        clicked => { Nav.current = Screen.pro-config; }
+                    }
+                }
+            }
+        }
+    }
+
+    // Linha inferior: três cartões-atalho grandes.
+    HorizontalLayout {
+        spacing: 20px;
+
+        ShortcutCard {
+            title: "Notícias";
+            subtitle: "Acompanhe as novidades do cenário competitivo.";
+            icon: @image-url("assets/icons/newspaper.svg");
+            screen: Screen.news;
+        }
+
+        ShortcutCard {
+            title: "Partidas";
+            subtitle: "Veja agendas e resultados de jogos.";
+            icon: @image-url("assets/icons/medal.svg");
+            screen: Screen.matches;
+        }
+
+        ShortcutCard {
+            title: "Ranking";
+            subtitle: "Confira a classificação das equipes.";
+            icon: @image-url("assets/icons/podium.svg");
+            screen: Screen.ranking;
+        }
+    }
+}

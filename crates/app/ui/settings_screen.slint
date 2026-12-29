@@ -1,0 +1,318 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Button, Card } from "components.slint";
+import { LaunchSettingsContent } from "launch_settings.slint";
+import { Settings, WindowsStartup } from "settings_model.slint";
+import { Login, LoginView } from "login.slint";
+
+component TabItem inherits Rectangle {
+    in property <string> title;
+    in property <bool> active;
+    callback clicked();
+
+    height: 38px;
+    border-radius: 8px;
+    border-width: focus.has-focus ? 1px : 0px;
+    border-color: Theme.text-60;
+    background: root.active ? #2b2b2d : (touch.has-hover ? #ffffff0a : transparent);
+    animate background { duration: 150ms; easing: ease-out; }
+
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-checkable: true;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+
+        Text {
+            text: root.title;
+            font-size: 13px;
+            font-weight: root.active ? 600 : 500;
+            color: root.active ? Theme.foreground : Theme.text-60;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component StartupOption inherits Rectangle {
+    in property <WindowsStartup> value;
+    in property <string> label;
+    property <bool> active: Settings.windows-startup == root.value;
+
+    height: 34px;
+    horizontal-stretch: 1;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent
+        : focus.has-focus ? Theme.text-60
+        : touch.has-hover ? #ffffff24
+        : #ffffff14;
+    background: root.active ? #13f28718
+        : touch.has-hover ? #ffffff0a
+        : #141416;
+    animate background { duration: 150ms; easing: ease-out; }
+    animate border-color { duration: 150ms; easing: ease-out; }
+
+    accessible-role: button;
+    accessible-label: "Abrir ao iniciar: " + root.label;
+    accessible-checkable: true;
+    accessible-checked: root.active;
+    accessible-action-default => { Settings.change-windows-startup(root.value); }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                Settings.change-windows-startup(root.value);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Settings.change-windows-startup(root.value); }
+    }
+
+    Text {
+        text: root.label;
+        font-size: 13px;
+        font-weight: root.active ? 600 : 500;
+        color: root.active ? Theme.foreground : Theme.text-60;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component SettingsScreen inherits HorizontalLayout {
+    property <int> tab: 0;
+    property <bool> copied: false;
+
+    copied-timer := Timer {
+        interval: 2000ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.copied = false;
+        }
+    }
+
+    spacing: 24px;
+
+    // Navegação à esquerda (176px) + rodapé com versão.
+    Rectangle {
+        width: 176px;
+        horizontal-stretch: 0;
+
+        VerticalLayout {
+            spacing: 4px;
+
+            TabItem { title: "Geral"; active: root.tab == 0; clicked => { root.tab = 0; } }
+            TabItem { title: "Contas"; active: root.tab == 1; clicked => { root.tab = 1; } }
+            TabItem { title: "Steam"; active: root.tab == 2; clicked => { root.tab = 2; } }
+
+            Rectangle { vertical-stretch: 1; }
+
+            Rectangle {
+                height: 32px;
+                border-radius: 6px;
+                background: ver-touch.has-hover ? #ffffff0a : transparent;
+
+                accessible-role: button;
+                accessible-label: "Copiar versão " + Settings.version;
+                accessible-action-default => {
+                    Settings.copy-version();
+                    root.copied = true;
+                    copied-timer.restart();
+                }
+
+                ver-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        Settings.copy-version();
+                        root.copied = true;
+                        copied-timer.restart();
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+
+                    Text {
+                        text: root.copied ? "Copiado!" : ("Versão " + Settings.version);
+                        font-size: 12px;
+                        color: root.copied ? Theme.accent : Theme.text-40;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    // Conteúdo da aba selecionada.
+    ScrollView {
+        horizontal-stretch: 1;
+        content-width: self.visible-width;
+
+        VerticalLayout {
+            padding-right: 12px;
+            padding-bottom: 16px;
+            spacing: 16px;
+            alignment: start;
+
+            if Settings.error != "": Rectangle {
+                background: #ff64671a;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: #ff646755;
+
+                HorizontalLayout {
+                    padding: 12px;
+                    Text {
+                        text: Settings.error;
+                        font-size: 13px;
+                        color: Theme.bad;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            // Aba Geral
+            if root.tab == 0: VerticalLayout {
+                spacing: 16px;
+                alignment: start;
+
+                Card {
+                    VerticalLayout {
+                        spacing: 12px;
+
+                        Text {
+                            text: "Personalização";
+                            font-size: 15px;
+                            font-weight: 600;
+                            color: Theme.foreground;
+                        }
+
+                        VerticalLayout {
+                            spacing: 8px;
+
+                            Text {
+                                text: "Abrir ao iniciar";
+                                font-size: 13px;
+                                font-weight: 500;
+                                color: Theme.text-85;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                max-width: 420px;
+
+                                StartupOption { value: WindowsStartup.open; label: "Abrir"; }
+                                StartupOption { value: WindowsStartup.minimized; label: "Minimizado"; }
+                                StartupOption { value: WindowsStartup.off; label: "Não abrir"; }
+                            }
+
+                            Text {
+                                text: "Escolha como o VeloCS inicia ao entrar no Windows.";
+                                font-size: 12px;
+                                color: Theme.text-40;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+
+                Card {
+                    VerticalLayout {
+                        spacing: 14px;
+
+                        Text {
+                            text: "Início do jogo";
+                            font-size: 15px;
+                            font-weight: 600;
+                            color: Theme.foreground;
+                        }
+
+                        LaunchSettingsContent { max-width: 520px; }
+                    }
+                }
+            }
+
+            // Aba Contas
+            if root.tab == 1: Card {
+                VerticalLayout {
+                    spacing: 12px;
+
+                    Text {
+                        text: "Conta VeloCS";
+                        font-size: 15px;
+                        font-weight: 600;
+                        color: Theme.foreground;
+                    }
+
+                    Text {
+                        text: Login.view == LoginView.connected
+                            ? ("Conectada como " + Login.account-name)
+                            : Login.view == LoginView.waiting ? "Aguardando conclusão do login no navegador."
+                            : Login.view == LoginView.offline ? "Sem conexão com a internet. Os recursos locais continuam disponíveis."
+                            : Login.view == LoginView.expired ? "Sessão expirada. Entre novamente para sincronizar."
+                            : "Nenhuma conta conectada.";
+                        font-size: 13px;
+                        color: Login.view == LoginView.connected ? Theme.accent : Theme.text-60;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        alignment: start;
+
+                        Button {
+                            text: Login.view == LoginView.connected ? "Gerenciar conta" : "Entrar na conta";
+                            enabled: !Login.busy;
+                            clicked => { Login.show-for-account(); }
+                        }
+                    }
+                }
+            }
+
+            // Aba Steam
+            if root.tab == 2: Card {
+                VerticalLayout {
+                    spacing: 10px;
+
+                    Text {
+                        text: "Contas Steam";
+                        font-size: 15px;
+                        font-weight: 600;
+                        color: Theme.foreground;
+                    }
+
+                    Text {
+                        text: "O VeloCS lê as contas Steam instaladas neste PC em modo somente leitura para identificar perfis e iniciar o CS2. Nenhuma credencial ou senha da Steam é coletada ou alterada.";
+                        font-size: 13px;
+                        color: Theme.text-60;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}
