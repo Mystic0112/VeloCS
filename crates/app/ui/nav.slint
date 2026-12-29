@@ -1,0 +1,33 @@
+export enum Screen {
+    home,
+    fps,
+    cpu-tuning,
+    gpu-tuning,
+    setup,
+    pro-config,
+    editor,
+    mouse,
+    clips,
+    news,
+    matches,
+    ranking,
+    teams,
+    giveaway,
+    settings,
+}
+
+export struct ScreenInfo {
+    title: string,
+    epic: string,
+}
+
+export global Nav {
+    in-out property <Screen> current: Screen.home;
+    pure callback info(screen: Screen) -> ScreenInfo;
+}
+
+export global Backend {
+    in property <string> version;
+    in property <string> channel;
+    in property <string> data-dir;
+}

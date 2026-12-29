@@ -1,0 +1,79 @@
+import { Theme } from "theme.slint";
+import { Backend, Nav, Screen, ScreenInfo } from "nav.slint";
+import { Sidebar } from "sidebar.slint";
+
+export { Backend, Nav, Screen, ScreenInfo }
+
+component Line inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 12px;
+
+    Text {
+        text: root.label;
+        width: 130px;
+        color: Theme.low-contrast;
+    }
+
+    Text {
+        text: root.value;
+        overflow: elide;
+        horizontal-stretch: 1;
+    }
+}
+
+component HomeScreen inherits VerticalLayout {
+    spacing: 8px;
+    alignment: start;
+
+    Line { label: "Versão"; value: Backend.version; }
+    Line { label: "Canal"; value: Backend.channel; }
+    Line { label: "Pasta de dados"; value: Backend.data-dir; }
+}
+
+component PendingScreen inherits VerticalLayout {
+    in property <string> epic;
+    alignment: start;
+
+    Text {
+        text: "Tela ainda não implementada (" + root.epic + ").";
+        color: Theme.low-contrast;
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "CSClient-rs";
+    preferred-width: 1400px;
+    preferred-height: 864px;
+    min-width: 900px;
+    min-height: 560px;
+    background: Theme.background;
+    default-font-family: "Segoe UI";
+    default-font-size: 14px;
+
+    HorizontalLayout {
+        Sidebar { }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            padding: 32px;
+            spacing: 24px;
+
+            Text {
+                text: Nav.info(Nav.current).title;
+                font-size: 24px;
+                font-weight: 600;
+                color: Theme.foreground;
+                accessible-role: text;
+            }
+
+            if Nav.current == Screen.home: HomeScreen {
+                vertical-stretch: 1;
+            }
+            if Nav.current != Screen.home: PendingScreen {
+                epic: Nav.info(Nav.current).epic;
+                vertical-stretch: 1;
+            }
+        }
+    }
+}

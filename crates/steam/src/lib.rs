@@ -1,0 +1,8 @@
+//! Integração com Steam/CS2: VDF, cfg, launch options e Range (EP-4).
+
+pub mod cfg;
+mod fsio;
+pub mod launch;
+pub mod locate;
+pub mod range;
+pub mod vdf;
