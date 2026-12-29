@@ -182,10 +182,15 @@ component MapSelector inherits Rectangle {
     callback selected(string);
 
     height: 34px;
-    border-radius: 6px;
+    border-radius: 3px;
     border-width: 1px;
-    border-color: focus.has-focus ? Theme.text-60 : #ffffff20;
-    background: touch.has-hover ? #26262a : #202024;
+    border-color: focus.has-focus ? Theme.text-60
+        : touch.pressed ? #ffffff14
+        : @linear-gradient(180deg, #ffffff17 0%, #00000012 8.33%);
+    background: touch.pressed ? #ffffff0a
+        : touch.has-hover ? #ffffff14
+        : #ffffff0f;
+    animate border-color { duration: 200ms; }
 
     accessible-role: button;
     accessible-label: "Mapa: " + (root.current != "" ? root.current : "Todos");
@@ -207,24 +212,30 @@ component MapSelector inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 10px;
+        padding-left: 11px;
+        padding-right: 11px;
         spacing: 8px;
 
         Text {
             text: root.current != "" ? root.current : "Todos";
-            font-size: 13px;
-            color: Theme.foreground;
+            color: touch.pressed ? #ffffffc9 : #ffffff;
+            horizontal-alignment: left;
             vertical-alignment: center;
             horizontal-stretch: 1;
             overflow: elide;
         }
 
-        Text {
-            text: "▾";
-            font-size: 11px;
-            color: Theme.text-60;
-            vertical-alignment: center;
+        Path {
+            width: 12px;
+            height: 7px;
+            y: (parent.height - self.height) / 2;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: 12;
+            viewbox-height: 7;
+            commands: "M 11.85 0.65 C 12.05 0.84 12.05 1.16 11.85 1.35 L 6.39 6.84 C 6.17 7.05 5.82 7.05 5.61 6.84 L 0.14 1.35 C -0.05 1.16 -0.05 0.84 0.15 0.65 C 0.34 0.45 0.66 0.45 0.85 0.65 L 6.0 5.81 L 11.15 0.65 C 11.34 0.45 11.66 0.45 11.85 0.65 Z";
+            fill: touch.pressed ? #ffffff8a : #ffffffc9;
+            stroke-width: 0px;
         }
     }
 
@@ -271,6 +282,8 @@ component FilterGroup inherits VerticalLayout {
     in property <string> label;
 
     spacing: 4px;
+    alignment: start;
+    vertical-stretch: 0;
 
     Text {
         text: root.label;
@@ -1060,6 +1073,7 @@ export component ClipsScreen inherits Rectangle {
 
         // Faixa de estado.
         Rectangle {
+            vertical-stretch: 0;
             background: Theme.card;
             border-radius: Theme.radius;
             border-width: Theme.card-border-width;
@@ -1115,6 +1129,7 @@ export component ClipsScreen inherits Rectangle {
         HorizontalLayout {
             spacing: 10px;
             alignment: start;
+            vertical-stretch: 0;
 
             FilterGroup {
                 label: "Abates";
@@ -1202,7 +1217,9 @@ export component ClipsScreen inherits Rectangle {
                 spacing: 8px;
 
                 Text {
-                    text: Clips.selected-count + " selecionados";
+                    text: Clips.selected-count == 1
+                        ? "1 selecionado"
+                        : Clips.selected-count + " selecionados";
                     font-size: 13px;
                     font-weight: 600;
                     color: Theme.foreground;
@@ -1234,74 +1251,85 @@ export component ClipsScreen inherits Rectangle {
             }
         }
 
-        // Estados da lista.
-        if Clips.list-state == ClipsListState.loading: StateNotice {
-            title: "Carregando clips...";
-            loading: true;
-        }
-
-        if Clips.list-state == ClipsListState.empty: StateNotice {
-            title: "Nenhum clip ainda";
-            detail: "Ligue a gravação e jogue: os rounds com 3 kills ou mais aparecem aqui. Você também pode salvar com " + Clips.hotkey-label + ".";
-            action-label: "Configurar gravação";
-            action => { root.settings-open = true; }
-        }
-
-        if Clips.list-state == ClipsListState.no-results: StateNotice {
-            title: "Nenhum clip encontrado";
-            detail: "Tente outras palavras ou remova um filtro.";
-        }
-
-        if Clips.list-state == ClipsListState.error: StateNotice {
-            title: "Não foi possível carregar os clips.";
-            detail: Clips.message;
-            error: true;
-            action-label: "Tentar de novo";
-            action => { Clips.refresh(); }
-        }
-
-        // Grade de 4 colunas, gap 12.
-        if Clips.list-state == ClipsListState.ready: list-scroll := ScrollView {
+        // Área da lista (recebe toda a sobra vertical).
+        Rectangle {
             vertical-stretch: 1;
-            content-width: self.visible-width;
 
-            property <length> card-w: max(0px, (self.visible-width - 36px) / 4);
-            property <length> thumb-h: self.card-w * 9 / 16;
-            property <length> card-h: self.thumb-h + 96px;
-
-            VerticalLayout {
-                spacing: 12px;
-                padding-bottom: 24px;
+            if Clips.list-state != ClipsListState.ready: VerticalLayout {
+                width: parent.width;
+                height: parent.height;
                 alignment: start;
 
-                for row in ceil(Clips.items.length / 4): HorizontalLayout {
-                    spacing: 12px;
-                    height: list-scroll.card-h;
+                if Clips.list-state == ClipsListState.loading: StateNotice {
+                    title: "Carregando clips...";
+                    loading: true;
+                }
 
-                    for col in 4: ClipCard {
-                        property <int> idx: row * 4 + col;
-                        property <bool> valid: self.idx < Clips.items.length;
-                        slot-active: self.valid;
-                        width: list-scroll.card-w;
+                if Clips.list-state == ClipsListState.empty: StateNotice {
+                    title: "Nenhum clip ainda";
+                    detail: "Ligue a gravação e jogue: os rounds com 3 kills ou mais aparecem aqui. Você também pode salvar com " + Clips.hotkey-label + ".";
+                    action-label: "Configurar gravação";
+                    action => { root.settings-open = true; }
+                }
+
+                if Clips.list-state == ClipsListState.no-results: StateNotice {
+                    title: "Nenhum clip encontrado";
+                    detail: "Tente outras palavras ou remova um filtro.";
+                }
+
+                if Clips.list-state == ClipsListState.error: StateNotice {
+                    title: "Não foi possível carregar os clips.";
+                    detail: Clips.message;
+                    error: true;
+                    action-label: "Tentar de novo";
+                    action => { Clips.refresh(); }
+                }
+            }
+
+            // Grade de 4 colunas, gap 12.
+            if Clips.list-state == ClipsListState.ready: list-scroll := ScrollView {
+                width: parent.width;
+                height: parent.height;
+                content-width: self.visible-width;
+
+                property <length> card-w: max(0px, (self.visible-width - 36px) / 4);
+                property <length> thumb-h: self.card-w * 9 / 16;
+                property <length> card-h: self.thumb-h + 96px;
+
+                VerticalLayout {
+                    spacing: 12px;
+                    padding-bottom: 24px;
+                    alignment: start;
+
+                    for row in ceil(Clips.items.length / 4): HorizontalLayout {
+                        spacing: 12px;
                         height: list-scroll.card-h;
-                        thumb-height: list-scroll.thumb-h;
-                        item: self.valid ? Clips.items[self.idx] : {
-                            id: "",
-                            title: "",
-                            map: "",
-                            kills: 0,
-                            headshots: 0,
-                            origin: "",
-                            date-label: "",
-                            size-label: "",
-                            favorite: false,
-                            missing: false,
-                            selected: false,
-                        };
-                        request-rename(id, current-title) => {
-                            root.rename-id = id;
-                            root.rename-title = current-title;
-                            root.rename-open = true;
+
+                        for col in 4: ClipCard {
+                            property <int> idx: row * 4 + col;
+                            property <bool> valid: self.idx < Clips.items.length;
+                            slot-active: self.valid;
+                            width: list-scroll.card-w;
+                            height: list-scroll.card-h;
+                            thumb-height: list-scroll.thumb-h;
+                            item: self.valid ? Clips.items[self.idx] : {
+                                id: "",
+                                title: "",
+                                map: "",
+                                kills: 0,
+                                headshots: 0,
+                                origin: "",
+                                date-label: "",
+                                size-label: "",
+                                favorite: false,
+                                missing: false,
+                                selected: false,
+                            };
+                            request-rename(id, current-title) => {
+                                root.rename-id = id;
+                                root.rename-title = current-title;
+                                root.rename-open = true;
+                            }
                         }
                     }
                 }
@@ -1324,7 +1352,9 @@ export component ClipsScreen inherits Rectangle {
         dismissed => { root.confirm-delete-open = false; }
 
         Text {
-            text: "Mandar " + Clips.selected-count + " clips para a Lixeira?";
+            text: Clips.selected-count == 1
+                ? "Mandar 1 clip para a Lixeira?"
+                : "Mandar " + Clips.selected-count + " clips para a Lixeira?";
             font-size: 17px;
             font-weight: 600;
             color: Theme.foreground;

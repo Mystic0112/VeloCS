@@ -106,9 +106,14 @@ export component SearchDialog inherits Rectangle {
                         horizontal-stretch: 1;
 
                         if input.text == "": Text {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: parent.height;
                             text: "Digite para buscar...";
                             font-size: 14px;
                             color: Theme.text-25;
+                            horizontal-alignment: left;
                             vertical-alignment: center;
                         }
 
