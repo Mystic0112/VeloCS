@@ -11,13 +11,13 @@ component ShortcutCard inherits Rectangle {
     in property <Screen> screen;
 
     height: 156px;
-    horizontal-stretch: 1;
     border-radius: Theme.radius;
     border-width: Theme.card-border-width;
     border-color: focus.has-focus ? Theme.text-60
         : touch.has-hover ? #2a2a2e
         : Theme.border;
     background: touch.has-hover ? Theme.card-hover : Theme.card;
+    clip: true;
     animate background { duration: 150ms; easing: ease-out; }
     animate border-color { duration: 150ms; easing: ease-out; }
 
@@ -65,12 +65,14 @@ component ShortcutCard inherits Rectangle {
 
         VerticalLayout {
             spacing: 4px;
+            min-width: 0px;
 
             Text {
                 text: root.title;
                 font-size: 16px;
                 font-weight: 600;
                 color: Theme.foreground;
+                overflow: elide;
             }
 
             Text {
@@ -78,6 +80,7 @@ component ShortcutCard inherits Rectangle {
                 font-size: 12px;
                 color: Theme.text-40;
                 wrap: word-wrap;
+                overflow: elide;
             }
         }
     }
@@ -93,18 +96,19 @@ export component HomeScreen inherits VerticalLayout {
     spacing: 20px;
     alignment: start;
 
-    // Linha superior: FPS+ e PRO Config.
+    // Linha superior: FPS+ e PRO Config com larguras iguais.
     HorizontalLayout {
         spacing: 20px;
 
         Card {
-            horizontal-stretch: 1;
-            min-height: 200px;
+            width: max(0px, (root.width - 20px) / 2);
+            height: 204px;
 
             VerticalLayout {
                 padding: 4px;
                 spacing: 14px;
                 vertical-stretch: 1;
+                min-width: 0px;
 
                 HorizontalLayout {
                     spacing: 10px;
@@ -123,6 +127,8 @@ export component HomeScreen inherits VerticalLayout {
                         font-weight: 600;
                         color: Theme.foreground;
                         vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
                     }
                 }
 
@@ -131,6 +137,7 @@ export component HomeScreen inherits VerticalLayout {
                     font-size: 13px;
                     color: Theme.text-60;
                     wrap: word-wrap;
+                    overflow: elide;
                 }
 
                 Rectangle { vertical-stretch: 1; }
@@ -146,13 +153,14 @@ export component HomeScreen inherits VerticalLayout {
         }
 
         Card {
-            horizontal-stretch: 1;
-            min-height: 200px;
+            width: max(0px, (root.width - 20px) / 2);
+            height: 204px;
 
             VerticalLayout {
                 padding: 4px;
                 spacing: 14px;
                 vertical-stretch: 1;
+                min-width: 0px;
 
                 HorizontalLayout {
                     spacing: 10px;
@@ -171,6 +179,8 @@ export component HomeScreen inherits VerticalLayout {
                         font-weight: 600;
                         color: Theme.foreground;
                         vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
                     }
                 }
 
@@ -222,6 +232,7 @@ export component HomeScreen inherits VerticalLayout {
                     font-size: 13px;
                     color: Theme.text-60;
                     wrap: word-wrap;
+                    overflow: elide;
                 }
 
                 Rectangle { vertical-stretch: 1; }
@@ -237,11 +248,12 @@ export component HomeScreen inherits VerticalLayout {
         }
     }
 
-    // Linha inferior: três cartões-atalho grandes.
+    // Linha inferior: três cartões-atalho com larguras iguais.
     HorizontalLayout {
         spacing: 20px;
 
         ShortcutCard {
+            width: max(0px, (root.width - 40px) / 3);
             title: "Notícias";
             subtitle: "Acompanhe as novidades do cenário competitivo.";
             icon: @image-url("assets/icons/newspaper.svg");
@@ -249,6 +261,7 @@ export component HomeScreen inherits VerticalLayout {
         }
 
         ShortcutCard {
+            width: max(0px, (root.width - 40px) / 3);
             title: "Partidas";
             subtitle: "Veja agendas e resultados de jogos.";
             icon: @image-url("assets/icons/medal.svg");
@@ -256,6 +269,7 @@ export component HomeScreen inherits VerticalLayout {
         }
 
         ShortcutCard {
+            width: max(0px, (root.width - 40px) / 3);
             title: "Ranking";
             subtitle: "Confira a classificação das equipes.";
             icon: @image-url("assets/icons/podium.svg");

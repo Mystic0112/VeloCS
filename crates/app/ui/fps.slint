@@ -1,7 +1,13 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Button, Notice, StatusCard, Tone } from "components.slint";
+import {
+    BadgeKind, Button, Card, ErrorBanner, ModalBackdrop, Notice, Selector,
+    Spinner, StatusBadge, StatusCard, Tone,
+} from "components.slint";
 import { BenchmarkCard } from "benchmark.slint";
+import {
+    Fps2, FpsBenchPhase, FpsOperation, FpsOperationStatus, FpsPreset, FpsStatus,
+} from "fps_model.slint";
 
 export enum FpsView {
     loading,
@@ -25,70 +31,954 @@ export global Fps {
     callback refresh();
 }
 
-export component FpsScreen inherits ScrollView {
+component BoosterCard inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> badge-text;
+    in property <BadgeKind> badge-kind: BadgeKind.neutral;
+
+    width: 250px;
+    height: 112px;
+    background: Theme.card;
+    border-radius: Theme.radius;
+    border-width: Theme.card-border-width;
+    border-color: Theme.border;
+    clip: true;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        alignment: space-between;
+
+        VerticalLayout {
+            spacing: 4px;
+
+            Text {
+                text: root.title;
+                font-size: 15px;
+                font-weight: 600;
+                color: Theme.foreground;
+                overflow: elide;
+            }
+
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                font-size: 12px;
+                color: Theme.text-40;
+                overflow: elide;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: start;
+
+            StatusBadge {
+                text: root.badge-text;
+                kind: root.badge-kind;
+            }
+        }
+    }
+}
+
+component OperationRow inherits Rectangle {
+    in property <FpsOperation> op;
+
+    property <string> status-label:
+        root.op.status == FpsOperationStatus.applied ? "Aplicado"
+        : root.op.status == FpsOperationStatus.pending ? "Pendente"
+        : root.op.status == FpsOperationStatus.skipped ? "Pulada"
+        : root.op.status == FpsOperationStatus.failed ? "Falhou"
+        : root.op.status == FpsOperationStatus.undone ? "Desfeita"
+        : "Inativo";
+
+    property <BadgeKind> status-kind:
+        root.op.status == FpsOperationStatus.applied ? BadgeKind.on
+        : root.op.status == FpsOperationStatus.pending ? BadgeKind.partial
+        : root.op.status == FpsOperationStatus.skipped ? BadgeKind.partial
+        : root.op.status == FpsOperationStatus.failed ? BadgeKind.error
+        : BadgeKind.neutral;
+
+    property <bool> show-reason:
+        (root.op.status == FpsOperationStatus.skipped || root.op.status == FpsOperationStatus.failed)
+        && root.op.reason != "";
+
+    background: #141416;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 12px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            min-width: 0px;
+
+            Text {
+                text: root.op.name;
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.foreground;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.show-reason ? (root.op.detail + " — " + root.op.reason) : root.op.detail;
+                font-size: 12px;
+                color: root.op.status == FpsOperationStatus.failed ? #ff9496 : Theme.text-60;
+                wrap: word-wrap;
+            }
+        }
+
+        StatusBadge {
+            y: (parent.height - self.height) / 2;
+            text: root.status-label;
+            kind: root.status-kind;
+        }
+    }
+}
+
+export component FpsScreen inherits Rectangle {
+    property <bool> confirm-preset-open: false;
+    property <bool> confirm-remove-open: false;
+    property <bool> bench-dialog-open: false;
+    property <bool> details-open: false;
+
+    property <int> preset-index:
+        Fps2.preset == FpsPreset.performance ? 1
+        : Fps2.preset == FpsPreset.competitive ? 2
+        : 0;
+
+    property <bool> bench-running:
+        Fps2.busy && (
+            Fps2.bench-phase == FpsBenchPhase.opening
+            || Fps2.bench-phase == FpsBenchPhase.loading-map
+            || Fps2.bench-phase == FpsBenchPhase.waiting-for-start
+            || Fps2.bench-phase == FpsBenchPhase.measuring
+        );
+
+    property <string> bench-phase-label:
+        Fps2.bench-phase == FpsBenchPhase.opening ? "Abrindo o CS2…"
+        : Fps2.bench-phase == FpsBenchPhase.loading-map ? "Carregando o mapa…"
+        : Fps2.bench-phase == FpsBenchPhase.waiting-for-start ? "Aguardando início do teste…"
+        : Fps2.bench-phase == FpsBenchPhase.measuring ? "Medindo desempenho…"
+        : Fps2.bench-phase == FpsBenchPhase.completed ? "Benchmark concluído"
+        : "";
+
+    pure function status-label(s: FpsStatus) -> string {
+        if (s == FpsStatus.on) { return "Ligado"; }
+        if (s == FpsStatus.partial) { return "Parcial"; }
+        if (s == FpsStatus.error) { return "Erro"; }
+        return "Desligado";
+    }
+
+    pure function status-kind(s: FpsStatus) -> BadgeKind {
+        if (s == FpsStatus.on) { return BadgeKind.on; }
+        if (s == FpsStatus.partial) { return BadgeKind.partial; }
+        if (s == FpsStatus.error) { return BadgeKind.error; }
+        return BadgeKind.off;
+    }
+
+    pure function preset-label(p: FpsPreset) -> string {
+        if (p == FpsPreset.performance) { return "Performance"; }
+        if (p == FpsPreset.competitive) { return "Competitivo"; }
+        return "Equilibrado";
+    }
+
     init => {
         Fps.refresh();
     }
 
-    content-width: self.visible-width;
+    scroll := ScrollView {
+        width: parent.width;
+        height: parent.height;
+        content-width: self.visible-width;
 
-    VerticalLayout {
-        alignment: start;
-        spacing: 16px;
+        VerticalLayout {
+            padding: 24px;
+            spacing: 20px;
+            alignment: start;
 
-        BenchmarkCard { }
+            // Cabeçalho com título e seletor de perfil.
+            HorizontalLayout {
+                spacing: 16px;
+
+                Text {
+                    text: "FPS+";
+                    font-size: 24px;
+                    font-weight: 600;
+                    color: Theme.foreground;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: end;
+
+                    Text {
+                        text: "Perfil";
+                        font-size: 13px;
+                        font-weight: 500;
+                        color: Theme.text-60;
+                        vertical-alignment: center;
+                    }
+
+                    Selector {
+                        width: 176px;
+                        label: "Perfil do FPS+";
+                        options: ["Equilibrado", "Performance", "Competitivo"];
+                        current-index: root.preset-index;
+                        enabled: !Fps2.busy;
+                        selected(idx) => {
+                            let next = idx == 1 ? FpsPreset.performance
+                                : idx == 2 ? FpsPreset.competitive
+                                : FpsPreset.balanced;
+                            Fps2.set-preset(next);
+                            if (Fps2.setup-done) {
+                                root.confirm-preset-open = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Faixa de carregamento quando busy.
+            if Fps2.busy: Rectangle {
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: #13f28744;
+                background: #13f28714;
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 10px;
+                    alignment: start;
+
+                    Spinner { y: (parent.height - self.height) / 2; }
+
+                    Text {
+                        text: "Atualizando FPS+";
+                        font-size: 13px;
+                        font-weight: 500;
+                        color: Theme.foreground;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            // Faixa de erro.
+            if Fps2.error != "": ErrorBanner {
+                text: Fps2.error;
+            }
+
+            // Aviso de reinício do CS2 quando necessário.
+            if Fps2.needs-restart: Rectangle {
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: #ffb90044;
+                background: #ffb90018;
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+
+                    Text {
+                        text: "Reinicie o CS2 para que todas as alterações tenham efeito.";
+                        font-size: 13px;
+                        color: Theme.warn;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            // Seção Boosters.
+            VerticalLayout {
+                spacing: 12px;
+
+                Text {
+                    text: "Boosters";
+                    font-size: 16px;
+                    font-weight: 600;
+                    color: Theme.foreground;
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+
+                    BoosterCard {
+                        title: "Sistema";
+                        subtitle: "Preferência de GPU e DPI";
+                        badge-text: root.status-label(Fps2.system-status);
+                        badge-kind: root.status-kind(Fps2.system-status);
+                    }
+
+                    BoosterCard {
+                        title: "CS2";
+                        subtitle: "Vídeo e threads do jogo";
+                        badge-text: root.status-label(Fps2.cs2-status);
+                        badge-kind: root.status-kind(Fps2.cs2-status);
+                    }
+
+                    BoosterCard {
+                        title: "CPU sob medida";
+                        subtitle: "Ajuste fino de processador";
+                        badge-text: "Indisponível nesta versão";
+                        badge-kind: BadgeKind.neutral;
+                    }
+
+                    BoosterCard {
+                        title: "GPU sob medida";
+                        subtitle: "Ajuste fino de placa de vídeo";
+                        badge-text: "Indisponível nesta versão";
+                        badge-kind: BadgeKind.neutral;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+
+                    Button {
+                        text: "Ligar boosters";
+                        enabled: !Fps2.busy;
+                        border-color: !Fps2.busy ? #13f28766 : #ffffff18;
+                        clicked => { Fps2.apply(); }
+                    }
+
+                    Button {
+                        text: "Remover boosters";
+                        enabled: !Fps2.busy;
+                        clicked => { root.confirm-remove-open = true; }
+                    }
+                }
+
+                if Fps2.operations.length > 0: Card {
+                    VerticalLayout {
+                        spacing: 8px;
+
+                        Text {
+                            text: "Operações";
+                            font-size: 14px;
+                            font-weight: 600;
+                            color: Theme.foreground;
+                        }
+
+                        for op in Fps2.operations: OperationRow {
+                            op: op;
+                        }
+                    }
+                }
+            }
+
+            // Seção Benchmark: Último benchmark (450px) + Comparação de desempenho.
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+
+                Card {
+                    width: 450px;
+
+                    VerticalLayout {
+                        spacing: 14px;
+
+                        HorizontalLayout {
+                            spacing: 12px;
+
+                            Text {
+                                text: "Último benchmark";
+                                font-size: 15px;
+                                font-weight: 600;
+                                color: Theme.foreground;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+
+                            Button {
+                                text: "Fazer benchmark";
+                                enabled: !Fps2.busy || root.bench-running;
+                                clicked => { root.bench-dialog-open = true; }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 32px;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+
+                                Text {
+                                    text: "FPS médio";
+                                    font-size: 12px;
+                                    color: Theme.text-60;
+                                }
+
+                                Text {
+                                    text: Fps2.last-average != "" ? Fps2.last-average : "—";
+                                    font-size: 30px;
+                                    font-weight: 700;
+                                    color: #00ff73;
+                                    overflow: elide;
+                                }
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+
+                                Text {
+                                    text: "1% Low";
+                                    font-size: 12px;
+                                    color: Theme.text-60;
+                                }
+
+                                Text {
+                                    text: Fps2.last-low != "" ? Fps2.last-low : "—";
+                                    font-size: 30px;
+                                    font-weight: 700;
+                                    color: #00ff73;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if Fps2.comparison.valid: Card {
+                    horizontal-stretch: 1;
+
+                    VerticalLayout {
+                        spacing: 12px;
+
+                        Text {
+                            text: "Comparação de desempenho";
+                            font-size: 15px;
+                            font-weight: 600;
+                            color: Theme.foreground;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 20px;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 6px;
+
+                                Text {
+                                    text: "Sem FPS+";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Theme.text-60;
+                                }
+
+                                Text {
+                                    text: "FPS médio: " + Fps2.comparison.before-average;
+                                    font-size: 13px;
+                                    color: Theme.foreground;
+                                }
+
+                                Text {
+                                    text: "1% Low: " + Fps2.comparison.before-low;
+                                    font-size: 13px;
+                                    color: Theme.text-85;
+                                }
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 6px;
+
+                                Text {
+                                    text: "Com FPS+";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Theme.text-60;
+                                }
+
+                                Text {
+                                    text: "FPS médio: " + Fps2.comparison.after-average;
+                                    font-size: 13px;
+                                    color: Theme.foreground;
+                                }
+
+                                Text {
+                                    text: "1% Low: " + Fps2.comparison.after-low;
+                                    font-size: 13px;
+                                    color: Theme.text-85;
+                                }
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 6px;
+
+                                Text {
+                                    text: "Ganho";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Theme.text-60;
+                                }
+
+                                Text {
+                                    text: "Médio: " + Fps2.comparison.average-gain + "%";
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Fps2.comparison.worse ? Theme.warn : #00ff73;
+                                }
+
+                                Text {
+                                    text: "1% Low: " + Fps2.comparison.low-gain + "%";
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Theme.text-85;
+                                }
+                            }
+                        }
+
+                        if Fps2.comparison.worse: Text {
+                            text: "Os testes não mostraram ganho.";
+                            font-size: 12px;
+                            color: Theme.text-60;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+
+            // Seção Histórico.
+            Card {
+                VerticalLayout {
+                    spacing: 10px;
+
+                    Text {
+                        text: "Histórico";
+                        font-size: 15px;
+                        font-weight: 600;
+                        color: Theme.foreground;
+                    }
+
+                    if Fps2.history.length == 0: Text {
+                        text: "Nenhum benchmark registrado.";
+                        font-size: 13px;
+                        color: Theme.text-40;
+                    }
+
+                    if Fps2.history.length > 0: VerticalLayout {
+                        spacing: 4px;
+
+                        // Cabeçalho da tabela.
+                        Rectangle {
+                            height: 30px;
+                            background: #141416;
+                            border-radius: 6px;
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 12px;
+
+                                Text { text: "Data"; font-size: 12px; font-weight: 600; color: Theme.text-60; width: 200px; vertical-alignment: center; }
+                                Text { text: "Perfil"; font-size: 12px; font-weight: 600; color: Theme.text-60; width: 130px; vertical-alignment: center; }
+                                Text { text: "Boosters"; font-size: 12px; font-weight: 600; color: Theme.text-60; horizontal-stretch: 1; vertical-alignment: center; }
+                                Text { text: "FPS médio"; font-size: 12px; font-weight: 600; color: Theme.text-60; width: 96px; horizontal-alignment: right; vertical-alignment: center; }
+                                Text { text: "1% Low"; font-size: 12px; font-weight: 600; color: Theme.text-60; width: 96px; horizontal-alignment: right; vertical-alignment: center; }
+                            }
+                        }
+
+                        for item in Fps2.history: Rectangle {
+                            height: 34px;
+                            border-radius: 6px;
+                            background: #ffffff04;
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 12px;
+
+                                Text {
+                                    text: item.date;
+                                    font-size: 12px;
+                                    font-family: "Consolas";
+                                    color: Theme.text-60;
+                                    width: 200px;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: root.preset-label(item.preset);
+                                    font-size: 13px;
+                                    color: Theme.foreground;
+                                    width: 130px;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: item.with-booster ? "Com boosters" : "Sem boosters";
+                                    font-size: 13px;
+                                    color: item.with-booster ? #00ff73 : Theme.text-60;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: "" + (round(item.average * 10) / 10);
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Theme.foreground;
+                                    width: 96px;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: "" + (round(item.low * 10) / 10);
+                                    font-size: 13px;
+                                    color: Theme.text-85;
+                                    width: 96px;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Apps em segundo plano.
+            Card {
+                VerticalLayout {
+                    spacing: 6px;
+
+                    Text {
+                        text: "Apps em segundo plano";
+                        font-size: 15px;
+                        font-weight: 600;
+                        color: Theme.foreground;
+                    }
+
+                    Text {
+                        text: Fps2.background-apps-status;
+                        font-size: 13px;
+                        color: Theme.text-60;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            // Seção recolhível "Detalhes do sistema" com o conteúdo anterior (Fps e Benchmark).
+            Card {
+                VerticalLayout {
+                    spacing: 14px;
+
+                    Rectangle {
+                        height: 32px;
+                        border-radius: 6px;
+                        background: det-touch.has-hover ? #ffffff0a : transparent;
+
+                        accessible-role: button;
+                        accessible-label: "Detalhes do sistema";
+                        accessible-action-default => { root.details-open = !root.details-open; }
+
+                        det-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.details-open = !root.details-open; }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 4px;
+                            padding-right: 4px;
+                            spacing: 8px;
+
+                            Text {
+                                text: "Detalhes do sistema";
+                                font-size: 15px;
+                                font-weight: 600;
+                                color: Theme.foreground;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+
+                            Text {
+                                text: root.details-open ? "Recolher ▲" : "Expandir ▼";
+                                font-size: 12px;
+                                color: Theme.text-60;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    if root.details-open: VerticalLayout {
+                        spacing: 14px;
+
+                        BenchmarkCard { }
+
+                        HorizontalLayout {
+                            spacing: 16px;
+
+                            Text {
+                                text: "Estado atual das otimizações. Esta leitura não altera o computador.";
+                                color: Theme.low-contrast;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                            }
+
+                            Button {
+                                text: Fps.busy ? "Lendo…" : "Atualizar";
+                                enabled: !Fps.busy;
+                                clicked => { Fps.refresh(); }
+                            }
+                        }
+
+                        if Fps.view == FpsView.loading: Notice {
+                            title: "Lendo o estado…";
+                        }
+
+                        if Fps.view == FpsView.service-missing: Notice {
+                            title: "Serviço não encontrado";
+                            detail: "O serviço csclient-service não está em execução.";
+                        }
+
+                        if Fps.view == FpsView.failed: Notice {
+                            title: "Não foi possível falar com o serviço";
+                            detail: Fps.error;
+                        }
+
+                        if Fps.view == FpsView.ready: VerticalLayout {
+                            spacing: 10px;
+
+                            for row in ceil(Fps.items.length / 2): HorizontalLayout {
+                                spacing: 10px;
+
+                                for column in 2: StatusCard {
+                                    property <int> index: row * 2 + column;
+                                    property <StatusItem> item: Fps.items[self.index];
+                                    visible: self.index < Fps.items.length;
+                                    width: max(0px, (scroll.visible-width - 48px - 36px - 10px) / 2);
+                                    title: self.item.title;
+                                    value: self.item.value;
+                                    detail: self.item.detail;
+                                    tone: self.item.tone;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Diálogo de 464px: "Aplicar o novo perfil?"
+    if root.confirm-preset-open: ModalBackdrop {
+        width: parent.width;
+        height: parent.height;
+        dialog-width: 464px;
+        dismissed => { root.confirm-preset-open = false; }
+
+        Text {
+            text: "Aplicar o novo perfil?";
+            font-size: 18px;
+            font-weight: 600;
+            color: Theme.foreground;
+        }
+
+        Text {
+            text: "O perfil foi alterado para " + root.preset-label(Fps2.preset) + ". Deseja aplicar os boosters com esse perfil agora?";
+            font-size: 13px;
+            color: Theme.text-60;
+            wrap: word-wrap;
+        }
 
         HorizontalLayout {
-            spacing: 16px;
+            spacing: 10px;
+            alignment: end;
 
-            Text {
-                text: "Estado atual das otimizações. Esta tela só lê; nada é alterado no computador.";
-                color: Theme.low-contrast;
-                vertical-alignment: center;
-                wrap: word-wrap;
-                horizontal-stretch: 1;
+            Button {
+                text: "Agora não";
+                clicked => { root.confirm-preset-open = false; }
             }
 
             Button {
-                text: Fps.busy ? "Lendo…" : "Atualizar";
-                enabled: !Fps.busy;
+                text: "Aplicar";
+                enabled: !Fps2.busy;
+                border-color: #13f28766;
                 clicked => {
-                    Fps.refresh();
+                    root.confirm-preset-open = false;
+                    Fps2.apply();
+                }
+            }
+        }
+    }
+
+    // Diálogo de confirmação de 424px: Remover boosters.
+    if root.confirm-remove-open: ModalBackdrop {
+        width: parent.width;
+        height: parent.height;
+        dialog-width: 424px;
+        dismissed => { root.confirm-remove-open = false; }
+
+        Text {
+            text: "Remover boosters?";
+            font-size: 18px;
+            font-weight: 600;
+            color: Theme.foreground;
+        }
+
+        Text {
+            text: "Todas as otimizações aplicadas pelo FPS+ serão revertidas.";
+            font-size: 13px;
+            color: Theme.text-60;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: end;
+
+            Button {
+                text: "Cancelar";
+                clicked => { root.confirm-remove-open = false; }
+            }
+
+            Button {
+                text: "Remover boosters";
+                enabled: !Fps2.busy;
+                border-color: Theme.bad;
+                clicked => {
+                    root.confirm-remove-open = false;
+                    Fps2.remove();
+                }
+            }
+        }
+    }
+
+    // Diálogo: Fazer benchmark.
+    if root.bench-dialog-open: ModalBackdrop {
+        width: parent.width;
+        height: parent.height;
+        dialog-width: 520px;
+        dismissible: !root.bench-running;
+        dismissed => { root.bench-dialog-open = false; }
+
+        Text {
+            text: "Fazer benchmark";
+            font-size: 18px;
+            font-weight: 600;
+            color: Theme.foreground;
+        }
+
+        VerticalLayout {
+            spacing: 6px;
+
+            Text { text: "• Feche outros programas antes de começar."; font-size: 13px; color: Theme.text-85; wrap: word-wrap; }
+            Text { text: "• O CS2 deve estar fechado."; font-size: 13px; color: Theme.text-85; wrap: word-wrap; }
+            Text { text: "• O teste leva alguns minutos."; font-size: 13px; color: Theme.text-85; wrap: word-wrap; }
+            Text { text: "• Não minimize o jogo durante a medição."; font-size: 13px; color: Theme.text-85; wrap: word-wrap; }
+        }
+
+        HorizontalLayout {
+            alignment: start;
+
+            Button {
+                text: "Abrir mapa na Oficina";
+                enabled: !Fps2.busy;
+                clicked => { Fps2.open-workshop-map(); }
+            }
+        }
+
+        if Fps2.cs2-open && !root.bench-running: Rectangle {
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: #ffb90044;
+            background: #ffb90018;
+
+            HorizontalLayout {
+                padding: 10px;
+                Text {
+                    text: "Feche o CS2 para começar";
+                    font-size: 13px;
+                    color: Theme.warn;
+                    wrap: word-wrap;
                 }
             }
         }
 
-        if Fps.view == FpsView.loading: Notice {
-            title: "Lendo o estado…";
+        if Fps2.bench-error != "": ErrorBanner {
+            text: Fps2.bench-error;
         }
 
-        if Fps.view == FpsView.service-missing: Notice {
-            title: "Serviço não encontrado";
-            detail: "O serviço csclient-service não está em execução. Sem ele não dá para ler o estado do processador, da placa de vídeo e do Windows.";
-        }
+        if root.bench-running || Fps2.bench-phase == FpsBenchPhase.completed: VerticalLayout {
+            spacing: 8px;
 
-        if Fps.view == FpsView.failed: Notice {
-            title: "Não foi possível falar com o serviço";
-            detail: Fps.error;
-        }
+            Text {
+                text: root.bench-phase-label;
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.foreground;
+            }
 
-        if Fps.view == FpsView.ready: VerticalLayout {
-            spacing: 12px;
+            Rectangle {
+                height: 8px;
+                border-radius: 4px;
+                background: #ffffff18;
+                clip: true;
 
-            for row in ceil(Fps.items.length / 2): HorizontalLayout {
-                spacing: 12px;
-
-                // Sem `if`: um elemento condicional não daria altura à linha.
-                for column in 2: StatusCard {
-                    property <int> index: row * 2 + column;
-                    property <StatusItem> item: Fps.items[self.index];
-                    visible: self.index < Fps.items.length;
-                    width: (root.visible-width - 12px) / 2;
-                    title: self.item.title;
-                    value: self.item.value;
-                    detail: self.item.detail;
-                    tone: self.item.tone;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width * clamp(Fps2.bench-progress, 0.0, 1.0);
+                    height: parent.height;
+                    border-radius: 4px;
+                    background: Theme.accent;
+                    animate width { duration: 200ms; easing: ease-out; }
                 }
+            }
+
+            if Fps2.bench-detail != "": Text {
+                text: Fps2.bench-detail;
+                font-size: 12px;
+                color: Theme.text-60;
+                wrap: word-wrap;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: end;
+
+            if root.bench-running: Button {
+                text: "Cancelar";
+                border-color: Theme.bad;
+                clicked => { Fps2.cancel-benchmark(); }
+            }
+
+            if !root.bench-running: Button {
+                text: "Fechar";
+                clicked => { root.bench-dialog-open = false; }
+            }
+
+            if !root.bench-running: Button {
+                text: "Testar sem boosters";
+                enabled: !Fps2.busy && !Fps2.cs2-open;
+                clicked => { Fps2.start-benchmark(false); }
+            }
+
+            if !root.bench-running: Button {
+                text: "Testar com boosters";
+                enabled: !Fps2.busy && !Fps2.cs2-open;
+                border-color: !Fps2.busy && !Fps2.cs2-open ? #13f28766 : #ffffff18;
+                clicked => { Fps2.start-benchmark(true); }
             }
         }
     }

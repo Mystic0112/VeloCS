@@ -1,0 +1,890 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Button, Selector, Switch } from "components.slint";
+import { BindItem, Control, ControlKind, Pro } from "pro_config_model.slint";
+import { Categories } from "pro_config_shared.slint";
+
+component UnsetButton inherits Rectangle {
+    in property <bool> shown;
+    in property <string> label;
+    callback clicked();
+
+    out property <bool> hovered: touch.has-hover;
+
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    background: touch.has-hover ? #ff646726 : transparent;
+    opacity: root.shown ? 1.0 : 0.0;
+
+    accessible-role: button;
+    accessible-label: "Redefinir " + root.label;
+    accessible-enabled: root.shown;
+    accessible-action-default => { if (root.shown) { root.clicked(); } }
+
+    focus := FocusScope {
+        enabled: root.shown;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.shown;
+        mouse-cursor: root.shown ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    Text {
+        text: "×";
+        font-size: 14px;
+        font-weight: 600;
+        color: touch.has-hover ? Theme.bad : Theme.text-60;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component ControlHeader inherits HorizontalLayout {
+    in property <string> label;
+    in property <bool> enabled;
+    in property <bool> set;
+    in property <bool> row-hovered;
+    callback unset();
+
+    out property <bool> unset-hovered: unset-btn.hovered;
+
+    spacing: 6px;
+    height: 20px;
+
+    Text {
+        text: root.label;
+        font-size: 12px;
+        font-weight: 500;
+        color: root.enabled ? Theme.text-85 : Theme.text-40;
+        overflow: elide;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+
+    if !root.set: Text {
+        text: "Padrão do jogo";
+        font-size: 11px;
+        color: Theme.text-40;
+        vertical-alignment: center;
+    }
+
+    unset-btn := UnsetButton {
+        shown: root.set && root.enabled && (root.row-hovered || self.hovered);
+        label: root.label;
+        clicked => { root.unset(); }
+    }
+}
+
+component SliderControl inherits VerticalLayout {
+    in property <Control> ctrl;
+    in property <bool> row-hovered;
+    out property <bool> interactive-hovered: slider-touch.has-hover || hdr.unset-hovered;
+
+    property <float> span: max(0.0001, root.ctrl.maximum - root.ctrl.minimum);
+    property <float> ratio: clamp((root.ctrl.value - root.ctrl.minimum) / self.span, 0, 1);
+    property <float> synced-value: root.ctrl.value;
+
+    pure function formatted(n: float) -> string {
+        if (root.ctrl.decimals <= 0) {
+            return "" + round(n);
+        }
+        if (root.ctrl.decimals == 1) {
+            return "" + (round(n * 10) / 10);
+        }
+        return "" + (round(n * 100) / 100);
+    }
+
+    function apply-value(n: float) {
+        let step = root.ctrl.step > 0 ? root.ctrl.step : 1;
+        let next = clamp(round(n / step) * step, root.ctrl.minimum, root.ctrl.maximum);
+        Pro.set-control(root.ctrl.id, next);
+    }
+
+    function apply-from-x(px: length, w: length) {
+        if (w > 12px) {
+            let t = clamp((px - 6px) / (w - 12px), 0, 1);
+            let raw = root.ctrl.minimum + t * root.span;
+            root.apply-value(raw);
+        }
+    }
+
+    function commit-text() {
+        if (num-input.text.is-float()) {
+            Pro.set-control(root.ctrl.id, num-input.text.to-float());
+        }
+        num-input.text = root.formatted(root.ctrl.value);
+    }
+
+    changed synced-value => {
+        if (!num-input.has-focus) {
+            num-input.text = root.formatted(root.synced-value);
+        }
+    }
+
+    spacing: 6px;
+
+    hdr := ControlHeader {
+        label: root.ctrl.label;
+        enabled: root.ctrl.enabled;
+        set: root.ctrl.set;
+        row-hovered: root.row-hovered || slider-touch.has-hover;
+        unset => { Pro.unset(root.ctrl.id); }
+    }
+
+    HorizontalLayout {
+        spacing: 10px;
+        height: 28px;
+
+        track := Rectangle {
+            horizontal-stretch: 1;
+            height: 28px;
+
+            accessible-role: slider;
+            accessible-label: root.ctrl.label;
+            accessible-enabled: root.ctrl.enabled;
+            accessible-value-minimum: root.ctrl.minimum;
+            accessible-value-maximum: root.ctrl.maximum;
+            accessible-value: root.formatted(root.ctrl.value);
+
+            Rectangle {
+                x: 6px;
+                y: (parent.height - 4px) / 2;
+                width: max(0px, parent.width - 12px);
+                height: 4px;
+                border-radius: 2px;
+                background: #ffffff24;
+
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width * root.ratio;
+                    height: parent.height;
+                    border-radius: 2px;
+                    background: root.ctrl.set ? Theme.accent : Theme.text-40;
+                }
+            }
+
+            Rectangle {
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                x: (parent.width - 14px) * root.ratio;
+                y: (parent.height - 14px) / 2;
+                background: root.ctrl.set ? #ffffff : #b0b0b5;
+                border-width: slider-focus.has-focus ? 2px : 1px;
+                border-color: slider-focus.has-focus ? Theme.accent : #00000055;
+            }
+
+            slider-focus := FocusScope {
+                enabled: root.ctrl.enabled;
+                key-pressed(event) => {
+                    let step = root.ctrl.step > 0 ? root.ctrl.step : 1;
+                    if (event.text == Key.LeftArrow || event.text == Key.DownArrow) {
+                        root.apply-value(root.ctrl.value - step);
+                        return accept;
+                    }
+                    if (event.text == Key.RightArrow || event.text == Key.UpArrow) {
+                        root.apply-value(root.ctrl.value + step);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+
+            slider-touch := TouchArea {
+                enabled: root.ctrl.enabled;
+                mouse-cursor: root.ctrl.enabled ? pointer : default;
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                        slider-focus.focus();
+                        root.apply-from-x(self.mouse-x, track.width);
+                    }
+                }
+                moved => {
+                    if (self.pressed) {
+                        root.apply-from-x(self.mouse-x, track.width);
+                    }
+                }
+            }
+        }
+
+        FocusScope {
+            width: 62px;
+            height: 28px;
+            key-pressed(event) => {
+                if (num-input.has-focus && (event.text == Key.PageUp || event.text == Key.PageDown)) {
+                    return accept;
+                }
+                reject
+            }
+
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: num-input.has-focus ? Theme.foreground : Theme.border;
+                background: Theme.background;
+
+                num-input := TextInput {
+                    x: 4px;
+                    width: parent.width - 8px;
+                    height: parent.height;
+                    text: root.formatted(root.ctrl.value);
+                    enabled: root.ctrl.enabled;
+                    single-line: true;
+                    font-family: "Consolas";
+                    font-size: 12px;
+                    color: root.ctrl.set ? Theme.foreground : Theme.text-40;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    accessible-label: "Valor de " + root.ctrl.label;
+                    accepted => { root.commit-text(); }
+                    changed has-focus => {
+                        if (!self.has-focus) {
+                            root.commit-text();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ChoiceControl inherits VerticalLayout {
+    in property <Control> ctrl;
+    in property <bool> row-hovered;
+    out property <bool> interactive-hovered: hdr.unset-hovered;
+
+    spacing: 6px;
+
+    hdr := ControlHeader {
+        label: root.ctrl.label;
+        enabled: root.ctrl.enabled;
+        set: root.ctrl.set;
+        row-hovered: root.row-hovered;
+        unset => { Pro.unset(root.ctrl.id); }
+    }
+
+    Selector {
+        height: 32px;
+        label: root.ctrl.label;
+        options: root.ctrl.options;
+        current-index: round(root.ctrl.value);
+        enabled: root.ctrl.enabled;
+        opacity: !root.ctrl.enabled ? 1.0 : (root.ctrl.set ? 1.0 : 0.65);
+        selected(idx) => { Pro.set-control(root.ctrl.id, idx); }
+    }
+}
+
+component ToggleControl inherits VerticalLayout {
+    in property <Control> ctrl;
+    in property <bool> row-hovered;
+    out property <bool> interactive-hovered: hdr.unset-hovered;
+
+    spacing: 6px;
+
+    hdr := ControlHeader {
+        label: root.ctrl.label;
+        enabled: root.ctrl.enabled;
+        set: root.ctrl.set;
+        row-hovered: root.row-hovered;
+        unset => { Pro.unset(root.ctrl.id); }
+    }
+
+    HorizontalLayout {
+        height: 28px;
+        spacing: 10px;
+        alignment: start;
+
+        Switch {
+            y: (parent.height - self.height) / 2;
+            checked: root.ctrl.value != 0;
+            enabled: root.ctrl.enabled;
+            label: root.ctrl.label;
+            toggled(on) => { Pro.set-control(root.ctrl.id, on ? 1 : 0); }
+        }
+
+        Text {
+            text: root.ctrl.value != 0 ? "Ligado" : "Desligado";
+            font-size: 12px;
+            color: root.ctrl.set ? Theme.text-85 : Theme.text-40;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component TextControl inherits VerticalLayout {
+    in property <Control> ctrl;
+    in property <bool> row-hovered;
+    out property <bool> interactive-hovered: hdr.unset-hovered;
+
+    property <string> synced-text: root.ctrl.text;
+    changed synced-text => {
+        if (!txt-input.has-focus) {
+            txt-input.text = root.synced-text;
+        }
+    }
+
+    spacing: 6px;
+
+    hdr := ControlHeader {
+        label: root.ctrl.label;
+        enabled: root.ctrl.enabled;
+        set: root.ctrl.set;
+        row-hovered: root.row-hovered;
+        unset => { Pro.unset(root.ctrl.id); }
+    }
+
+    FocusScope {
+        height: 32px;
+        key-pressed(event) => {
+            if (txt-input.has-focus && (event.text == Key.PageUp || event.text == Key.PageDown)) {
+                return accept;
+            }
+            reject
+        }
+
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: txt-input.has-focus ? Theme.foreground : Theme.border;
+            background: Theme.background;
+
+            txt-input := TextInput {
+                x: 10px;
+                width: parent.width - 20px;
+                height: parent.height;
+                text: root.ctrl.text;
+                enabled: root.ctrl.enabled;
+                single-line: true;
+                font-family: "Consolas";
+                font-size: 12px;
+                color: root.ctrl.set ? Theme.foreground : Theme.text-40;
+                vertical-alignment: center;
+                accessible-label: root.ctrl.label;
+                edited => { Pro.set-control-text(root.ctrl.id, self.text); }
+                accepted => { Pro.set-control-text(root.ctrl.id, self.text); }
+            }
+        }
+    }
+}
+
+component ControlCell inherits Rectangle {
+    in property <int> index;
+    property <bool> valid: root.index >= 0 && root.index < Pro.controls.length;
+    property <Control> ctrl: root.valid ? Pro.controls[root.index] : {
+        id: "",
+        label: "",
+        kind: ControlKind.slider,
+        minimum: 0,
+        maximum: 1,
+        step: 1,
+        decimals: 0,
+        value: 0,
+        text: "",
+        options: [],
+        enabled: false,
+        set: false,
+        group: "",
+    };
+
+    height: 62px;
+    opacity: root.ctrl.enabled ? 1.0 : 0.4;
+    visible: root.valid;
+
+    hover-area := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        enabled: root.ctrl.enabled;
+    }
+
+    if root.valid && root.ctrl.kind == ControlKind.slider: SliderControl {
+        width: parent.width;
+        height: parent.height;
+        ctrl: root.ctrl;
+        row-hovered: hover-area.has-hover;
+    }
+
+    if root.valid && root.ctrl.kind == ControlKind.choice: ChoiceControl {
+        width: parent.width;
+        height: parent.height;
+        ctrl: root.ctrl;
+        row-hovered: hover-area.has-hover;
+    }
+
+    if root.valid && root.ctrl.kind == ControlKind.toggle: ToggleControl {
+        width: parent.width;
+        height: parent.height;
+        ctrl: root.ctrl;
+        row-hovered: hover-area.has-hover;
+    }
+
+    if root.valid && root.ctrl.kind == ControlKind.text: TextControl {
+        width: parent.width;
+        height: parent.height;
+        ctrl: root.ctrl;
+        row-hovered: hover-area.has-hover;
+    }
+}
+
+component ControlGroupPanel inherits Rectangle {
+    in property <string> title;
+    in property <[int]> indices;
+    in property <bool> two-columns: true;
+
+    background: Theme.card;
+    border-radius: Theme.radius;
+    border-width: Theme.card-border-width;
+    border-color: Theme.border;
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+        alignment: start;
+
+        if root.title != "": Text {
+            text: root.title;
+            font-size: 15px;
+            font-weight: 600;
+            color: Theme.foreground;
+        }
+
+        if root.two-columns: VerticalLayout {
+            spacing: 14px;
+
+            for row in ceil(root.indices.length / 2): HorizontalLayout {
+                spacing: 20px;
+                height: 62px;
+
+                ControlCell {
+                    index: root.indices[row * 2];
+                    horizontal-stretch: 1;
+                }
+
+                ControlCell {
+                    property <int> right-slot: row * 2 + 1;
+                    index: self.right-slot < root.indices.length ? root.indices[self.right-slot] : -1;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+
+        if !root.two-columns: VerticalLayout {
+            spacing: 14px;
+
+            for idx in root.indices: ControlCell {
+                index: idx;
+            }
+        }
+    }
+}
+
+component BindRow inherits Rectangle {
+    in property <BindItem> item;
+    in property <bool> capturing;
+    callback start-capture();
+    callback unbind();
+
+    height: 44px;
+    border-radius: 8px;
+    background: root.capturing ? #13f28714 : (row-touch.has-hover ? #232327 : #141416);
+    border-width: 1px;
+    border-color: root.capturing ? Theme.accent : Theme.border;
+
+    row-touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 12px;
+
+        Text {
+            text: root.item.label;
+            font-size: 13px;
+            font-weight: 500;
+            color: Theme.foreground;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+
+        // Botão da tecla.
+        Rectangle {
+            width: 184px;
+            height: 30px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: root.capturing ? Theme.accent
+                : key-touch.has-hover ? Theme.text-60
+                : #ffffff20;
+            background: root.capturing ? #023f26 : #202024;
+
+            accessible-role: button;
+            accessible-label: root.capturing
+                ? "Pressione uma tecla para " + root.item.label
+                : root.item.label + ": " + (root.item.key != "" ? root.item.key-label : "Não definido");
+            accessible-action-default => { root.start-capture(); }
+
+            key-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.start-capture(); }
+            }
+
+            Text {
+                text: root.capturing ? "Pressione uma tecla"
+                    : root.item.key != "" ? root.item.key-label
+                    : "Padrão do jogo";
+                font-size: 12px;
+                font-weight: root.capturing || root.item.key != "" ? 600 : 400;
+                color: root.capturing ? #00ff73
+                    : root.item.key != "" ? Theme.foreground
+                    : Theme.text-40;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        // Botão "x" para remover (unbind).
+        UnsetButton {
+            y: (parent.height - self.height) / 2;
+            shown: root.item.key != "";
+            label: root.item.label;
+            clicked => { root.unbind(); }
+        }
+    }
+}
+
+export component SectionEditors inherits Rectangle {
+    in property <float> transition-progress: 1.0;
+
+    property <int> category: Pro.category;
+    property <string> profile-name: Pro.name;
+    property <bool> revealed: false;
+    property <string> capturing-action: "";
+
+    property <string> section-title:
+        Pro.category >= 0 && Pro.category < Categories.items.length
+        ? Categories.items[Pro.category].title
+        : "";
+
+    property <bool> section-empty:
+        Pro.category >= 2 && Pro.category <= 6
+        && Pro.origins[Pro.category] == "Padrão do jogo";
+
+    changed category => {
+        self.revealed = false;
+        self.capturing-action = "";
+        ed-scroll.content-y = 0px;
+    }
+
+    changed profile-name => {
+        self.revealed = false;
+        self.capturing-action = "";
+    }
+
+    // Captura global de teclado enquanto uma ação de atalho espera tecla.
+    capture-focus := FocusScope {
+        enabled: root.capturing-action != "";
+        key-pressed(event) => {
+            if (root.capturing-action == "") {
+                return reject;
+            }
+            if (event.text == Key.Escape) {
+                root.capturing-action = "";
+                return accept;
+            }
+            let name = Pro.key-name(event.text);
+            if (name != "") {
+                Pro.bind(root.capturing-action, name);
+                root.capturing-action = "";
+            }
+            accept
+        }
+    }
+
+    ed-scroll := ScrollView {
+        y: (1.0 - root.transition-progress) * 10px;
+        width: parent.width;
+        height: parent.height;
+        content-width: self.visible-width;
+        opacity: 0.3 + 0.7 * root.transition-progress;
+
+        VerticalLayout {
+            padding-top: 8px;
+            padding-bottom: 24px;
+            alignment: start;
+
+            HorizontalLayout {
+                alignment: center;
+
+                col := VerticalLayout {
+                    property <length> panel-w: min(900px, max(360px, ed-scroll.visible-width - 24px));
+                    property <bool> wide: self.panel-w >= 640px;
+
+                    width: self.panel-w;
+                    spacing: 16px;
+                    alignment: start;
+
+                    // Cabeçalho da seção com título e botão "Limpar seção".
+                    HorizontalLayout {
+                        spacing: 12px;
+
+                        Text {
+                            text: root.section-title;
+                            font-size: 18px;
+                            font-weight: 600;
+                            color: Theme.foreground;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+
+                        if !root.section-empty || root.revealed: Button {
+                            text: "Limpar seção";
+                            height: 32px;
+                            clicked => {
+                                root.capturing-action = "";
+                                root.revealed = false;
+                                Pro.clear-section(Pro.category);
+                            }
+                        }
+                    }
+
+                    // Seção vazia: botão "Criar <seção>" que mostra os controles.
+                    if root.section-empty && !root.revealed: Rectangle {
+                        background: Theme.card;
+                        border-radius: Theme.radius;
+                        border-width: Theme.card-border-width;
+                        border-color: Theme.border;
+
+                        VerticalLayout {
+                            padding: 28px;
+                            spacing: 12px;
+                            alignment: center;
+
+                            Text {
+                                text: "Nenhuma configuração definida em " + root.section-title;
+                                font-size: 15px;
+                                font-weight: 600;
+                                color: Theme.foreground;
+                                horizontal-alignment: center;
+                            }
+
+                            Text {
+                                text: "Esta seção está usando o padrão do jogo. Crie uma configuração personalizada ou copie de um jogador na visão geral.";
+                                font-size: 13px;
+                                color: Theme.text-60;
+                                wrap: word-wrap;
+                                horizontal-alignment: center;
+                            }
+
+                            HorizontalLayout {
+                                padding-top: 4px;
+                                alignment: center;
+
+                                Button {
+                                    text: "Criar " + root.section-title;
+                                    border-color: #13f28766;
+                                    clicked => { root.revealed = true; }
+                                }
+                            }
+                        }
+                    }
+
+                    // Seção 2: Vídeo (grupos "", "Qualidade", "Vídeo").
+                    if Pro.category == 2 && (!root.section-empty || root.revealed): VerticalLayout {
+                        spacing: 16px;
+
+                        ControlGroupPanel {
+                            title: "Tela";
+                            indices: [0, 1, 2, 4, 5];
+                            two-columns: col.wide;
+                        }
+
+                        ControlGroupPanel {
+                            title: "Qualidade";
+                            indices: [3, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+                            two-columns: col.wide;
+                        }
+
+                        ControlGroupPanel {
+                            title: "Vídeo";
+                            indices: [15, 16, 17, 18];
+                            two-columns: col.wide;
+                        }
+                    }
+
+                    // Seção 3: HUD (grupos "HUD", "Telemetria").
+                    if Pro.category == 3 && (!root.section-empty || root.revealed): VerticalLayout {
+                        spacing: 16px;
+
+                        ControlGroupPanel {
+                            title: "HUD";
+                            indices: [0, 1, 2, 3];
+                            two-columns: col.wide;
+                        }
+
+                        ControlGroupPanel {
+                            title: "Telemetria";
+                            indices: [4, 5, 6, 7, 8];
+                            two-columns: col.wide;
+                        }
+                    }
+
+                    // Seção 4: Radar (grupo "Radar").
+                    if Pro.category == 4 && (!root.section-empty || root.revealed): ControlGroupPanel {
+                        title: "Radar";
+                        indices: [0, 1, 2, 3, 4, 5, 6, 7];
+                        two-columns: col.wide;
+                    }
+
+                    // Seção 5: Atalhos (10 linhas com captura de teclado e Mouse 3/4/5).
+                    if Pro.category == 5 && (!root.section-empty || root.revealed): Rectangle {
+                        background: Theme.card;
+                        border-radius: Theme.radius;
+                        border-width: Theme.card-border-width;
+                        border-color: Theme.border;
+
+                        VerticalLayout {
+                            padding: 20px;
+                            spacing: 8px;
+
+                            Text {
+                                text: "Clique em uma tecla para atribuir. Pressione Esc para cancelar. Também aceita Mouse 3, 4 e 5.";
+                                font-size: 12px;
+                                color: Theme.text-60;
+                                wrap: word-wrap;
+                            }
+
+                            for item in Pro.binds: BindRow {
+                                item: item;
+                                capturing: root.capturing-action == item.action;
+                                start-capture => {
+                                    root.capturing-action = item.action;
+                                    capture-focus.focus();
+                                }
+                                unbind => {
+                                    if (root.capturing-action == item.action) {
+                                        root.capturing-action = "";
+                                    }
+                                    Pro.unbind(item.action);
+                                }
+                            }
+                        }
+                    }
+
+                    // Seção 6: Geral (grupos "Geral", "Previsão de dano", "Áudio", "Músicas").
+                    if Pro.category == 6 && (!root.section-empty || root.revealed): VerticalLayout {
+                        spacing: 16px;
+
+                        Rectangle {
+                            background: Theme.card;
+                            border-radius: Theme.radius;
+                            border-width: Theme.card-border-width;
+                            border-color: Theme.border;
+
+                            VerticalLayout {
+                                padding: 20px;
+                                spacing: 14px;
+                                alignment: start;
+
+                                Text {
+                                    text: "Geral";
+                                    font-size: 15px;
+                                    font-weight: 600;
+                                    color: Theme.foreground;
+                                }
+
+                                ControlCell { index: 0; }
+
+                                if col.wide: HorizontalLayout {
+                                    spacing: 20px;
+                                    height: 62px;
+
+                                    ControlCell { index: 2; horizontal-stretch: 1; }
+                                    ControlCell { index: 3; horizontal-stretch: 1; }
+                                }
+
+                                if !col.wide: VerticalLayout {
+                                    spacing: 14px;
+                                    ControlCell { index: 2; }
+                                    ControlCell { index: 3; }
+                                }
+                            }
+                        }
+
+                        ControlGroupPanel {
+                            title: "Previsão de dano";
+                            indices: [4, 5, 6];
+                            two-columns: col.wide;
+                        }
+
+                        ControlGroupPanel {
+                            title: "Áudio";
+                            indices: [1, 7, 8, 15, 16, 17, 18, 19];
+                            two-columns: col.wide;
+                        }
+
+                        ControlGroupPanel {
+                            title: "Músicas";
+                            indices: [9, 10, 11, 12, 13, 14];
+                            two-columns: col.wide;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Camada transparente para capturar Mouse 3 / 4 / 5 enquanto espera tecla.
+    if root.capturing-action != "": TouchArea {
+        width: parent.width;
+        height: parent.height;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                if (event.button == PointerEventButton.middle) {
+                    Pro.bind(root.capturing-action, "mouse3");
+                    root.capturing-action = "";
+                } else if (event.button == PointerEventButton.back) {
+                    Pro.bind(root.capturing-action, "mouse4");
+                    root.capturing-action = "";
+                } else if (event.button == PointerEventButton.forward) {
+                    Pro.bind(root.capturing-action, "mouse5");
+                    root.capturing-action = "";
+                } else if (event.button == PointerEventButton.left) {
+                    root.capturing-action = "";
+                }
+            }
+        }
+        scroll-event(event) => {
+            if (event.delta-y > 0px) {
+                Pro.bind(root.capturing-action, "mwheelup");
+                root.capturing-action = "";
+                return accept;
+            }
+            if (event.delta-y < 0px) {
+                Pro.bind(root.capturing-action, "mwheeldown");
+                root.capturing-action = "";
+                return accept;
+            }
+            reject
+        }
+    }
+}

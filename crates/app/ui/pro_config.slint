@@ -1,10 +1,10 @@
-import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Notice } from "components.slint";
 import { Pro } from "pro_config_model.slint";
 import { Categories, IconButton, ProfileAvatar } from "pro_config_shared.slint";
 import { Overview } from "pro_config_overview.slint";
 import { ProEditors } from "pro_config_editors.slint";
+import { SectionEditors } from "pro_config_section_editors.slint";
 
 component ActiveProfileBadge inherits Rectangle {
     width: 32px;
@@ -119,68 +119,6 @@ component FloatingBar inherits Rectangle {
     }
 }
 
-component ValuesList inherits Rectangle {
-    in property <float> transition-progress: 1.0;
-    property <int> category: Pro.category;
-    changed category => { list-scroll.content-y = 0px; }
-
-    list-scroll := ScrollView {
-        y: (1.0 - root.transition-progress) * 10px;
-        width: parent.width;
-        height: parent.height;
-        content-width: self.visible-width;
-        opacity: 0.3 + 0.7 * root.transition-progress;
-
-        VerticalLayout {
-            padding-top: 4px;
-            padding-bottom: 12px;
-            alignment: start;
-
-            HorizontalLayout {
-                alignment: center;
-
-                VerticalLayout {
-                    width: min(max(240px, list-scroll.visible-width - 16px), 720px);
-                    spacing: 6px;
-                    alignment: start;
-
-                    for row in Pro.rows: Rectangle {
-                        background: Theme.card;
-                        border-radius: Theme.radius;
-                        border-width: Theme.card-border-width;
-                        border-color: Theme.border;
-
-                        HorizontalLayout {
-                            padding-left: 14px;
-                            padding-right: 14px;
-                            padding-top: 11px;
-                            padding-bottom: 11px;
-                            spacing: 16px;
-
-                            Text {
-                                text: row.label;
-                                width: min(260px, parent.width * 0.45);
-                                color: Theme.text-60;
-                                wrap: word-wrap;
-                                vertical-alignment: center;
-                            }
-                            Text {
-                                text: row.value;
-                                color: Theme.foreground;
-                                font-weight: 500;
-                                horizontal-alignment: right;
-                                horizontal-stretch: 1;
-                                wrap: word-wrap;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 component EditorPage inherits VerticalLayout {
     callback back();
 
@@ -217,7 +155,7 @@ component EditorPage inherits VerticalLayout {
             height: parent.height;
             transition-progress: root.cat-progress;
         }
-        if Pro.category >= 2: ValuesList {
+        if Pro.category >= 2: SectionEditors {
             width: parent.width;
             height: parent.height;
             transition-progress: root.cat-progress;

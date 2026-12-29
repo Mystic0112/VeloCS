@@ -1,3 +1,4 @@
+import { ComboBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { GameMode } from "settings_model.slint";
 
@@ -6,6 +7,14 @@ export enum Tone {
     good,
     warn,
     bad,
+}
+
+export enum BadgeKind {
+    neutral,
+    on,
+    off,
+    partial,
+    error,
 }
 
 export component Button inherits Rectangle {
@@ -155,6 +164,7 @@ export component Card inherits Rectangle {
     border-radius: Theme.radius;
     border-width: Theme.card-border-width;
     border-color: Theme.border;
+    clip: true;
 
     VerticalLayout {
         padding: 16px;
@@ -260,5 +270,254 @@ export component Notice inherits Card {
         text: root.detail;
         wrap: word-wrap;
         color: Theme.text-60;
+    }
+}
+
+export component StatusBadge inherits Rectangle {
+    in property <string> text;
+    in property <BadgeKind> kind: BadgeKind.neutral;
+
+    height: 24px;
+    border-radius: 6px;
+    background: root.kind == BadgeKind.on ? #023f26
+        : root.kind == BadgeKind.off ? #ff64671a
+        : root.kind == BadgeKind.partial ? #ffb90024
+        : root.kind == BadgeKind.error ? #ff646726
+        : #ffffff0d;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+
+        Text {
+            text: root.text;
+            font-size: 12px;
+            font-weight: 600;
+            color: root.kind == BadgeKind.on ? #00ff73
+                : root.kind == BadgeKind.off ? #ff9496
+                : root.kind == BadgeKind.partial ? Theme.warn
+                : root.kind == BadgeKind.error ? Theme.bad
+                : Theme.text-60;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export component Selector inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current-index: 0;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback selected(int);
+
+    property <int> synced-index: root.current-index;
+    changed synced-index => {
+        combo.current-index = root.synced-index;
+    }
+
+    height: 34px;
+    opacity: root.enabled ? 1.0 : 0.45;
+
+    combo := ComboBox {
+        width: parent.width;
+        height: parent.height;
+        model: root.options;
+        current-index: root.current-index;
+        enabled: root.enabled;
+        accessible-label: root.label;
+        selected(_) => {
+            if (self.current-index != root.current-index) {
+                root.selected(self.current-index);
+            }
+        }
+    }
+}
+
+export component Spinner inherits Rectangle {
+    in property <length> size: 16px;
+    in property <color> tint: Theme.accent;
+
+    property <int> step: 0;
+
+    timer := Timer {
+        interval: 220ms;
+        running: true;
+        triggered => {
+            root.step = mod(root.step + 1, 3);
+        }
+    }
+
+    width: root.size * 1.9;
+    height: root.size;
+
+    HorizontalLayout {
+        spacing: 3px;
+        alignment: center;
+
+        for i in 3: Rectangle {
+            width: max(4px, root.size * 0.32);
+            height: self.width;
+            y: (parent.height - self.height) / 2;
+            border-radius: self.width / 2;
+            background: root.tint;
+            opacity: root.step == i ? 1.0 : 0.28;
+            animate opacity { duration: 180ms; easing: ease-out; }
+        }
+    }
+}
+
+export component ErrorBanner inherits Rectangle {
+    in property <string> text;
+
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: #ff646755;
+    background: #ff64671a;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 10px;
+
+        Text {
+            text: root.text;
+            font-size: 13px;
+            color: #ff9496;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component StaleBanner inherits Rectangle {
+    in property <string> text: "Não foi possível atualizar. Mostrando os últimos dados disponíveis.";
+
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: #ffb90044;
+    background: #ffb90018;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 10px;
+
+        Text {
+            text: root.text;
+            font-size: 13px;
+            color: Theme.warn;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component StateNotice inherits Card {
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> loading;
+    in property <bool> error;
+    in property <string> action-label;
+    callback action();
+
+    border-color: root.error ? #ff646744 : Theme.border;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        alignment: center;
+
+        if root.loading: HorizontalLayout {
+            alignment: start;
+            spacing: 10px;
+
+            Spinner { y: (parent.height - self.height) / 2; }
+
+            Text {
+                text: root.title;
+                font-size: 16px;
+                font-weight: 600;
+                color: Theme.foreground;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+        }
+
+        if !root.loading: Text {
+            text: root.title;
+            font-size: 16px;
+            font-weight: 600;
+            color: root.error ? #ff9496 : Theme.foreground;
+            wrap: word-wrap;
+        }
+
+        if root.detail != "": Text {
+            text: root.detail;
+            font-size: 13px;
+            color: Theme.text-60;
+            wrap: word-wrap;
+        }
+
+        if root.action-label != "": HorizontalLayout {
+            padding-top: 4px;
+            alignment: start;
+
+            Button {
+                text: root.action-label;
+                clicked => { root.action(); }
+            }
+        }
+    }
+}
+
+export component ModalBackdrop inherits Rectangle {
+    in property <length> dialog-width: 464px;
+    in property <bool> dismissible: true;
+    callback dismissed();
+
+    background: #00000099;
+
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            if (root.dismissible) {
+                root.dismissed();
+            }
+        }
+    }
+
+    Rectangle {
+        width: min(root.dialog-width, parent.width - 32px);
+        height: min(content-col.preferred-height, parent.height - 48px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: Theme.card;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: #ffffff1f;
+        drop-shadow-color: #00000080;
+        drop-shadow-blur: 24px;
+        clip: true;
+
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+        }
+
+        content-col := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            alignment: start;
+
+            @children
+        }
     }
 }

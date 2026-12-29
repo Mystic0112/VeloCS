@@ -1,17 +1,38 @@
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Button, ErrorBanner, ModalBackdrop } from "components.slint";
 import { Pro } from "pro_config_model.slint";
 import { Choice, ColorPicker, HandToggle, NumberField, PresetCard, Toggle } from "pro_config_editor_controls.slint";
 import { Preview } from "pro_config_editor_preview.slint";
 
 component AimControlsTwoCol inherits VerticalLayout {
     in property <length> col-w: 256px;
+    callback open-import();
     property <int> style: round(Pro.values[0]);
     property <bool> outlined: Pro.values[8] > 0;
     property <bool> dynamic-enabled: self.style == 0 || self.style == 1 || self.style == 2 || self.style == 5 || self.style == 7;
 
     spacing: 20px;
     alignment: start;
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        Text {
+            text: "Mira";
+            font-size: 15px;
+            font-weight: 600;
+            color: Theme.foreground;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        Button {
+            text: "Importar mira";
+            height: 30px;
+            clicked => { root.open-import(); }
+        }
+    }
 
     // 1. Estilo | Tamanho
     HorizontalLayout {
@@ -320,8 +341,15 @@ export component ProEditors inherits Rectangle {
     property <length> aim-panel-w: 520px;
     property <length> vm-panel-w: 460px;
     property <length> panel-w: Pro.category == 0 ? self.aim-panel-w : self.vm-panel-w;
+    property <bool> import-open: false;
+    property <bool> import-error: false;
+    property <string> import-text: "";
 
-    changed category => { tools.content-y = 0px; }
+    changed category => {
+        tools.content-y = 0px;
+        self.import-open = false;
+        self.import-error = false;
+    }
 
     // Prévia ocupa toda a área abaixo da barra flutuante
     Preview {
@@ -353,8 +381,69 @@ export component ProEditors inherits Rectangle {
                     alignment: start;
                     if Pro.category == 0: AimControlsTwoCol {
                         col-w: max(120px, (panel.box-w - 48px - 20px) / 2);
+                        open-import => {
+                            root.import-text = "";
+                            root.import-error = false;
+                            root.import-open = true;
+                        }
                     }
                     if Pro.category == 1: ViewControls { }
+                }
+            }
+        }
+    }
+
+    // Diálogo: Importar mira.
+    if root.import-open: ModalBackdrop {
+        width: parent.width;
+        height: parent.height;
+        dialog-width: 520px;
+        dismissed => {
+            root.import-open = false;
+            root.import-error = false;
+        }
+
+        Text {
+            text: "Importar mira";
+            font-size: 18px;
+            font-weight: 600;
+            color: Theme.foreground;
+        }
+
+        TextEdit {
+            height: 150px;
+            text <=> root.import-text;
+            placeholder-text: "Cole os comandos de console da mira";
+            accessible-label: "Comandos de console da mira";
+        }
+
+        if root.import-error: ErrorBanner {
+            text: "Não foi possível ler esses comandos";
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: end;
+
+            Button {
+                text: "Cancelar";
+                clicked => {
+                    root.import-open = false;
+                    root.import-error = false;
+                }
+            }
+
+            Button {
+                text: "Importar";
+                border-color: #13f28766;
+                clicked => {
+                    if (Pro.import-crosshair(root.import-text)) {
+                        root.import-open = false;
+                        root.import-error = false;
+                        root.import-text = "";
+                    } else {
+                        root.import-error = true;
+                    }
                 }
             }
         }

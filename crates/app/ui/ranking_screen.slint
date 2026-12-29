@@ -1,0 +1,263 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Selector, StaleBanner, StateNotice } from "components.slint";
+import {
+    Community, CommunityState, RankingItem, RankingRegion,
+} from "community_model.slint";
+
+component TopThreeCard inherits Rectangle {
+    in property <RankingItem> item;
+
+    height: 176px;
+    background: Theme.card;
+    border-radius: Theme.radius;
+    border-width: Theme.card-border-width;
+    border-color: root.item.position == 1 ? #13f28744 : Theme.border;
+    clip: true;
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 6px;
+        alignment: start;
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                text: "#" + root.item.position;
+                font-size: 16px;
+                font-weight: 700;
+                color: root.item.position == 1 ? Theme.accent
+                    : root.item.position == 2 ? #d0d4dc
+                    : #d99b66;
+                vertical-alignment: center;
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            Text {
+                text: root.item.points + " pts";
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.text-60;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            text: root.item.team;
+            font-size: 16px;
+            font-weight: 700;
+            color: Theme.foreground;
+            overflow: elide;
+        }
+
+        Rectangle {
+            height: 1px;
+            background: #ffffff12;
+        }
+
+        VerticalLayout {
+            spacing: 2px;
+
+            for player in root.item.players: Text {
+                height: 16px;
+                text: player;
+                font-size: 12px;
+                color: Theme.text-60;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+export component RankingScreen inherits VerticalLayout {
+    property <int> region-index:
+        Community.region == RankingRegion.europe ? 1
+        : Community.region == RankingRegion.americas ? 2
+        : Community.region == RankingRegion.asia ? 3
+        : 0;
+
+    spacing: 14px;
+
+    // Cabeçalho: "Valve ranking", data do arquivo e seletor de 156px.
+    HorizontalLayout {
+        spacing: 12px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            Text {
+                text: "Valve ranking";
+                font-size: 24px;
+                font-weight: 600;
+                color: Theme.foreground;
+            }
+
+            if Community.ranking-date != "": Text {
+                text: "Atualizado em " + Community.ranking-date;
+                font-size: 12px;
+                color: Theme.text-40;
+            }
+        }
+
+        Selector {
+            width: 156px;
+            y: (parent.height - self.height) / 2;
+            label: "Região";
+            options: ["Global", "Europa", "Américas", "Ásia"];
+            current-index: root.region-index;
+            selected(idx) => {
+                Community.set-region(
+                    idx == 1 ? RankingRegion.europe
+                    : idx == 2 ? RankingRegion.americas
+                    : idx == 3 ? RankingRegion.asia
+                    : RankingRegion.global
+                );
+            }
+        }
+    }
+
+    if Community.ranking-stale: StaleBanner { }
+
+    if Community.ranking-state == CommunityState.idle || Community.ranking-state == CommunityState.loading: StateNotice {
+        title: "Carregando ranking…";
+        loading: true;
+    }
+
+    if Community.ranking-state == CommunityState.error: StateNotice {
+        title: "Não foi possível carregar o ranking.";
+        error: true;
+        action-label: "Tentar de novo";
+        action => { Community.refresh-ranking(); }
+    }
+
+    if Community.ranking-state == CommunityState.empty: StateNotice {
+        title: "Nenhum time encontrado";
+        action-label: "Tentar de novo";
+        action => { Community.refresh-ranking(); }
+    }
+
+    if Community.ranking-state == CommunityState.ready: VerticalLayout {
+        vertical-stretch: 1;
+        spacing: 12px;
+
+        // Top 3 em 3 cartões de 176px.
+        HorizontalLayout {
+            spacing: 12px;
+            height: 176px;
+
+            for i in 3: TopThreeCard {
+                visible: i < Community.ranking.length;
+                width: max(0px, (root.width - 24px) / 3);
+                item: Community.ranking[i];
+            }
+        }
+
+        // Tabela em ListView, linha de 36px.
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.card;
+            border-radius: Theme.radius;
+            border-width: Theme.card-border-width;
+            border-color: Theme.border;
+            clip: true;
+
+            VerticalLayout {
+                // Cabeçalho da tabela.
+                Rectangle {
+                    height: 32px;
+                    background: #141416;
+
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 10px;
+
+                        Text { text: "#"; font-size: 12px; font-weight: 600; color: Theme.text-60; width: 48px; vertical-alignment: center; }
+                        Text { text: "Var."; font-size: 12px; font-weight: 600; color: Theme.text-60; width: 64px; vertical-alignment: center; }
+                        Text { text: "Time"; font-size: 12px; font-weight: 600; color: Theme.text-60; width: 210px; vertical-alignment: center; }
+                        Text { text: "Jogadores"; font-size: 12px; font-weight: 600; color: Theme.text-60; horizontal-stretch: 1; vertical-alignment: center; }
+                        Text { text: "Pontos"; font-size: 12px; font-weight: 600; color: Theme.text-60; width: 92px; horizontal-alignment: right; vertical-alignment: center; }
+                    }
+                }
+
+                ListView {
+                    vertical-stretch: 1;
+
+                    for item[idx] in Community.ranking: Rectangle {
+                        height: 36px;
+                        background: mod(idx, 2) == 1 ? #ffffff04 : transparent;
+
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            spacing: 10px;
+
+                            Text {
+                                text: "#" + item.position;
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: Theme.text-85;
+                                width: 48px;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: item.change > 0 ? ("▲ " + item.change)
+                                    : item.change < 0 ? ("▼ " + (-item.change))
+                                    : "";
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: item.change > 0 ? Theme.good : Theme.bad;
+                                width: 64px;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: item.team;
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: Theme.foreground;
+                                width: 210px;
+                                overflow: elide;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: (item.players.length > 0 ? item.players[0] : "")
+                                    + (item.players.length > 1 ? ", " + item.players[1] : "")
+                                    + (item.players.length > 2 ? ", " + item.players[2] : "")
+                                    + (item.players.length > 3 ? ", " + item.players[3] : "")
+                                    + (item.players.length > 4 ? ", " + item.players[4] : "");
+                                font-size: 12px;
+                                color: Theme.text-60;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: item.points + " pts";
+                                font-size: 13px;
+                                font-weight: 500;
+                                color: Theme.text-85;
+                                width: 92px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Text {
+            text: "Fonte: Valve";
+            font-size: 12px;
+            color: Theme.text-40;
+        }
+    }
+}
