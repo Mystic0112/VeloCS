@@ -4,6 +4,7 @@ use windows_registry::Key;
 
 use crate::{
     locate::{CS2_APP_ID, library_folders},
+    registry::is_missing,
     vdf,
 };
 
@@ -12,6 +13,7 @@ const TIMEOUT: Duration = Duration::from_secs(180);
 const BOOT_TIMEOUT: Duration = Duration::from_secs(60);
 const STEAM_CLOSED: Duration = Duration::from_secs(5);
 const MAX_ATTEMPTS: u8 = 3;
+pub const FPS_BUSY: &str = "O FPS+ está ocupado.";
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Reading {
@@ -29,12 +31,12 @@ pub fn read_apps(reading: &mut Reading, root: &Key, steam_key: &str, base: Optio
     let flag = |name| {
         let value = match &key {
             Ok(key) => key.get_u32(name).map_err(io::Error::from),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(false),
+            Err(error) if is_missing(error) => return Some(false),
             Err(_) => return None,
         };
         match value {
             Ok(value) => Some(value != 0),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Some(false),
+            Err(error) if is_missing(&error) => Some(false),
             Err(error) => {
                 tracing::warn!(%error, name, "falha ao ler estado do CS2");
                 None
@@ -105,8 +107,15 @@ pub enum Input {
     Poll(Reading),
     Start { gamersclub: bool },
     Cancel,
-    Finished { action: Action, success: bool },
+    Finished { action: Action, outcome: Outcome },
     Tick,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Succeeded,
+    Failed,
+    FpsBusy,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -145,7 +154,7 @@ pub struct Machine {
     error: &'static str,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct View {
     pub state: State,
     pub label: &'static str,
@@ -328,7 +337,12 @@ impl Machine {
             Phase::Launching { deadline, .. } | Phase::Detecting { deadline }
                 if now >= deadline =>
             {
-                self.fail("O CS2 não abriu dentro do prazo.");
+                let error = if self.error == FPS_BUSY {
+                    FPS_BUSY
+                } else {
+                    "O CS2 não abriu dentro do prazo."
+                };
+                self.fail(error);
                 return Some(Action::Reset);
             }
             Phase::Launching {
@@ -360,7 +374,8 @@ impl Machine {
         None
     }
 
-    fn finished(&mut self, action: Action, success: bool, now: Duration) -> Option<Action> {
+    fn finished(&mut self, action: Action, outcome: Outcome, now: Duration) -> Option<Action> {
+        let success = outcome == Outcome::Succeeded;
         match (self.phase, action) {
             (Phase::Opening, Action::Install | Action::Downloads) => {
                 self.phase = Phase::Idle;
@@ -400,10 +415,23 @@ impl Machine {
                     attempt,
                     retry_at: None,
                 },
-                Action::Launch,
+                Action::Launch | Action::LaunchUrl,
             ) => {
+                if outcome == Outcome::FpsBusy {
+                    self.error = FPS_BUSY;
+                    self.phase = Phase::Launching {
+                        deadline,
+                        attempt: attempt - 1,
+                        retry_at: Some(now + POLL_INTERVAL),
+                    };
+                    return None;
+                }
+                self.error = "";
                 self.phase = if success {
                     Phase::Detecting { deadline }
+                } else if action == Action::LaunchUrl {
+                    self.fail("Não foi possível enviar o pedido de início à Steam.");
+                    return Some(Action::Reset);
                 } else {
                     Phase::Launching {
                         deadline,
@@ -411,14 +439,6 @@ impl Machine {
                         retry_at: Some(now + POLL_INTERVAL),
                     }
                 };
-            }
-            (Phase::Launching { deadline, .. }, Action::LaunchUrl) => {
-                if success {
-                    self.phase = Phase::Detecting { deadline };
-                } else {
-                    self.fail("Não foi possível enviar o pedido de início à Steam.");
-                    return Some(Action::Reset);
-                }
             }
             _ => {}
         }
@@ -432,7 +452,7 @@ pub fn step(mut state: Machine, input: Input, now: Duration) -> (Machine, Option
         Input::Tick => state.advance(now),
         Input::Start { gamersclub } => state.start(gamersclub, now),
         Input::Cancel => state.cancel(),
-        Input::Finished { action, success } => state.finished(action, success, now),
+        Input::Finished { action, outcome } => state.finished(action, outcome, now),
     };
     (state, action)
 }
@@ -469,7 +489,17 @@ mod tests {
         }
 
         fn finish(&mut self, at: u64, action: Action, success: bool) -> Option<Action> {
-            self.send(at, Finished { action, success })
+            self.send(
+                at,
+                Finished {
+                    action,
+                    outcome: if success {
+                        Outcome::Succeeded
+                    } else {
+                        Outcome::Failed
+                    },
+                },
+            )
         }
 
         fn view(&self, at: u64) -> View {
@@ -705,5 +735,21 @@ mod tests {
         )
         .unwrap();
         assert_eq!(manifest_flags(dir.path()), Some(6));
+    }
+
+    #[test]
+    fn missing_app_key_and_flags_mean_the_game_is_not_running() {
+        let key = crate::registry::TestKey::new("play");
+        let root = key.root();
+        let mut reading = Reading::default();
+        for create in [false, true] {
+            if create {
+                root.create(r"Steam\Apps\730").unwrap();
+            }
+            read_apps(&mut reading, &root, "Steam", None);
+            assert_eq!(reading.running, Some(false));
+            assert!(!reading.installed);
+            assert!(!reading.updating);
+        }
     }
 }

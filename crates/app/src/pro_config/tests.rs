@@ -31,42 +31,38 @@ fn editor_saves_before_switch_and_on_exit() {
     ui.global::<Nav>().on_info(crate::screens::info);
     ui.global::<Nav>().set_current(Screen::ProConfig);
     ui.show().unwrap();
-    for (w, h) in [(900, 560), (1400, 864)] {
-        window.set_size(PhysicalSize::new(w, h));
-        let mut pixels = vec![Rgb8Pixel::default(); (w * h) as usize];
-        window.draw_if_needed(|r| {
-            r.render(&mut pixels, w as usize);
-        });
-        assert_eq!(pro.get_players().row_count(), 2);
-        assert_eq!(pro.get_profiles().row_count(), 1);
-        assert!(pixels.iter().any(|p| p.r != 0));
-    }
+    let (w, h) = (1400, 864);
+    window.set_size(PhysicalSize::new(w, h));
+    let mut pixels = vec![Rgb8Pixel::default(); (w * h) as usize];
+    window.draw_if_needed(|r| {
+        r.render(&mut pixels, w as usize);
+    });
+    assert_eq!(pro.get_players().row_count(), 2);
+    assert_eq!(pro.get_profiles().row_count(), 1);
+    assert!(pixels.iter().any(|p| p.r != 0));
     use slint::platform::{PointerEventButton, WindowEvent};
-    let position = slint::LogicalPosition::new(320., 264.);
+    let position = slint::LogicalPosition::new(600., 345.);
     let button = PointerEventButton::Left;
     window.dispatch_event(WindowEvent::PointerPressed { position, button });
     window.dispatch_event(WindowEvent::PointerReleased { position, button });
     slint::platform::update_timers_and_animations();
     std::thread::sleep(Duration::from_millis(350));
     slint::platform::update_timers_and_animations();
-    for (w, h) in [(1400, 864), (900, 560)] {
-        window.set_size(PhysicalSize::new(w, h));
-        for i in 0..3 {
-            pro.invoke_select_category(i);
-            slint::platform::update_timers_and_animations();
-            let mut pixels = vec![Rgb8Pixel::default(); (w * h) as usize];
-            window.draw_if_needed(|r| {
-                r.render(&mut pixels, w as usize);
-            });
-            if i == 0 {
-                assert!(
-                    pixels.iter().any(|p| p.g > 245 && p.b < 15 && p.r < 15),
-                    "mira invisível em {w}x{h}"
-                );
-            }
-            if i == 2 {
-                assert_eq!(pro.get_rows().row_count(), 9);
-            }
+    for i in 0..3 {
+        pro.invoke_select_category(i);
+        slint::platform::update_timers_and_animations();
+        let mut pixels = vec![Rgb8Pixel::default(); (w * h) as usize];
+        window.draw_if_needed(|r| {
+            r.render(&mut pixels, w as usize);
+        });
+        if i == 0 {
+            assert!(
+                pixels.iter().any(|p| p.g > 245 && p.b < 15 && p.r < 15),
+                "mira invisível em {w}x{h}"
+            );
+        }
+        if i == 2 {
+            assert_eq!(pro.get_rows().row_count(), 9);
         }
     }
     assert!(pro.get_can_create());

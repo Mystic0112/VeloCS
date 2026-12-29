@@ -1,6 +1,6 @@
 use std::{
     path::{Path, PathBuf},
-    process::Command,
+    process::{Child, Command},
     time::{Duration, Instant},
 };
 
@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail, ensure};
 use csclient_native::helper::{HelperClient, VibranceStart};
 use csclient_steam::{
     locate::{CS2_APP_ID, STEAM_REGISTRY_KEY, active_process, steam_base_dir},
-    play::{self, Action, Input, Machine, POLL_INTERVAL, Reading, State, View},
+    play::{self, Action, Input, Machine, Outcome, POLL_INTERVAL, Reading, State, View},
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::{ComponentHandle, Weak};
@@ -36,7 +36,7 @@ use windows_registry::CURRENT_USER;
 
 use crate::{
     boosters::Access,
-    ui::{Fps2, GameMode, MainWindow, Play, PlayState, Settings},
+    ui::{GameMode, MainWindow, Play, PlayState, Settings},
 };
 
 enum Event {
@@ -44,7 +44,7 @@ enum Event {
     Finished {
         id: u64,
         action: Action,
-        success: bool,
+        outcome: Outcome,
     },
 }
 
@@ -52,17 +52,15 @@ struct Work {
     id: u64,
     action: Action,
     base: Option<PathBuf>,
+    gamersclub: bool,
 }
 
-pub fn connect(ui: &MainWindow, runtime: &Handle, boosters: Access) {
+pub fn connect(ui: &MainWindow, runtime: &Handle, boosters: Access, apply: crate::apply::Control) {
     let (events, rx) = mpsc::unbounded_channel();
     let start = events.clone();
     let weak = ui.as_weak();
     ui.global::<Play>().on_start(move || {
         if let Some(ui) = weak.upgrade() {
-            if ui.global::<Fps2>().get_busy() {
-                return;
-            }
             let gamersclub = ui.global::<Settings>().get_mode() == GameMode::Gamersclub;
             let _ = start.send(Event::Input(Input::Start { gamersclub }));
         }
@@ -74,7 +72,7 @@ pub fn connect(ui: &MainWindow, runtime: &Handle, boosters: Access) {
 
     let (work, commands) = mpsc::unbounded_channel();
     runtime.spawn(run(ui.as_weak(), rx, work));
-    runtime.spawn(execute(ui.as_weak(), commands, events, boosters));
+    runtime.spawn(execute(ui.as_weak(), commands, events, boosters, apply));
 }
 
 async fn run(
@@ -91,6 +89,7 @@ async fn run(
     let mut base = None;
     let mut id = 0;
     let mut displayed = None;
+    let mut gamersclub = false;
     loop {
         let input = tokio::select! {
             _ = poll.tick() => match tokio::task::spawn_blocking(read_steam).await {
@@ -106,8 +105,8 @@ async fn run(
             _ = tick.tick() => Input::Tick,
             event = events.recv() => match event {
                 Some(Event::Input(input)) => input,
-                Some(Event::Finished { id: completed, action, success }) if completed == id => {
-                    Input::Finished { action, success }
+                Some(Event::Finished { id: completed, action, outcome }) if completed == id => {
+                    Input::Finished { action, outcome }
                 }
                 Some(Event::Finished { .. }) => continue,
                 None => return,
@@ -116,26 +115,15 @@ async fn run(
         let now = clock.elapsed();
         let action;
         (machine, action) = play::step(machine, input, now);
+        if let Input::Start { gamersclub: mode } = input
+            && matches!(action, Some(Action::Prepare | Action::OpenSteam { .. }))
+        {
+            gamersclub = mode;
+        }
         let view = machine.view(now);
         if displayed.as_ref() != Some(&view) {
             if ui
-                .upgrade_in_event_loop({
-                    let View {
-                        state,
-                        label,
-                        enabled,
-                        remaining,
-                        error,
-                    } = view;
-                    move |ui| {
-                        let play = ui.global::<Play>();
-                        play.set_state(ui_state(state));
-                        play.set_label(label.into());
-                        play.set_enabled(enabled);
-                        play.set_remaining(remaining as i32);
-                        play.set_error(error.into());
-                    }
-                })
+                .upgrade_in_event_loop(move |ui| show_view(&ui, view))
                 .is_err()
             {
                 return;
@@ -149,6 +137,7 @@ async fn run(
                     id,
                     action,
                     base: base.clone(),
+                    gamersclub,
                 })
                 .is_err()
             {
@@ -156,6 +145,15 @@ async fn run(
             }
         }
     }
+}
+
+fn show_view(ui: &MainWindow, view: View) {
+    let play = ui.global::<Play>();
+    play.set_state(ui_state(view.state));
+    play.set_label(view.label.into());
+    play.set_enabled(view.enabled);
+    play.set_remaining(view.remaining as i32);
+    play.set_error(view.error.into());
 }
 
 fn ui_state(state: State) -> PlayState {
@@ -221,11 +219,20 @@ async fn execute(
     mut commands: mpsc::UnboundedReceiver<Work>,
     events: mpsc::UnboundedSender<Event>,
     boosters: Access,
+    apply: crate::apply::Control,
 ) {
     let mut hooks = Hooks::default();
-    while let Some(Work { id, action, base }) = commands.recv().await {
+    let mut profile = crate::apply::Launch::default();
+    while let Some(Work {
+        id,
+        action,
+        base,
+        gamersclub,
+    }) = commands.recv().await
+    {
         let result = match action {
             Action::Prepare => {
+                profile = apply.prepare(base.clone(), gamersclub).await;
                 hooks.apply_saturation(&ui).await;
                 Ok(())
             }
@@ -235,6 +242,8 @@ async fn execute(
                 Ok(())
             }
             Action::Stopped | Action::Reset => {
+                apply.reset();
+                profile = crate::apply::Launch::default();
                 hooks.restore(&ui).await;
                 Ok(())
             }
@@ -242,21 +251,27 @@ async fn execute(
                 steam_command(base.as_deref(), if silent { &["-silent"] } else { &[] })
                     .and_then(|mut command| command.spawn().map(drop).context("abrir Steam"))
             }
-            Action::Launch => match boosters.gate.try_lock() {
-                Ok(_guard) => {
-                    let extra_args = boosters.launch_args();
-                    launch(base.as_deref(), &extra_args).await
+            Action::Launch | Action::LaunchUrl => {
+                let child = with_launch_gate(&boosters, |args| {
+                    let use_url = action == Action::LaunchUrl && args.is_empty() && !profile.exec;
+                    let args = profile_args(args, &profile);
+                    if use_url && args.is_empty() {
+                        open_url(w!("steam://launch/730"))?;
+                        return Ok(None);
+                    }
+                    launch_command(base.as_deref(), &args)?
+                        .spawn()
+                        .map(Some)
+                        .context("executar -applaunch")
+                });
+                match child {
+                    Ok(Some(child)) => wait_for_launch(child).await,
+                    Ok(None) => Ok(()),
+                    Err(error) => Err(error),
                 }
-                Err(_) => Err(anyhow::anyhow!("O FPS+ está ocupado.")),
-            },
+            }
             Action::Install => open_url(w!("steam://install/730")),
             Action::Downloads => open_url(w!("steam://nav/downloads")),
-            Action::LaunchUrl => match boosters.gate.try_lock() {
-                Ok(_guard) => {
-                    ensure_plain_launch(&boosters).and_then(|()| open_url(w!("steam://launch/730")))
-                }
-                Err(_) => Err(anyhow::anyhow!("O FPS+ está ocupado.")),
-            },
         };
         if let Err(error) = &result {
             warn!(?action, %error, "falha ao executar ação da Steam");
@@ -265,13 +280,38 @@ async fn execute(
             .send(Event::Finished {
                 id,
                 action,
-                success: result.is_ok(),
+                outcome: launch_outcome(&result),
             })
             .is_err()
         {
             return;
         }
     }
+}
+
+fn profile_args(extra: &[String], profile: &crate::apply::Launch) -> Vec<String> {
+    let mut fps_args = extra.iter();
+    let mut args = Vec::new();
+    let profile_threads = profile
+        .args
+        .iter()
+        .any(|arg| arg.eq_ignore_ascii_case("-threads"));
+    while let Some(arg) = fps_args.next() {
+        if profile_threads && arg.eq_ignore_ascii_case("-threads") {
+            // O FPS+ gera o par "-threads", valor.
+            fps_args.next();
+        } else {
+            args.push(arg.clone());
+        }
+    }
+    args.extend_from_slice(&profile.args);
+    if profile.reflex {
+        args.retain(|arg| !arg.eq_ignore_ascii_case("-noreflex"));
+    }
+    if profile.exec {
+        args.extend(["+exec".into(), "velocs".into()]);
+    }
+    args
 }
 
 fn steam_command(base: Option<&Path>, args: &[&str]) -> Result<Command> {
@@ -290,10 +330,7 @@ pub(crate) fn launch_command(base: Option<&Path>, extra_args: &[String]) -> Resu
     Ok(command)
 }
 
-async fn launch(base: Option<&Path>, extra_args: &[String]) -> Result<()> {
-    let mut child = launch_command(base, extra_args)?
-        .spawn()
-        .context("executar -applaunch")?;
+async fn wait_for_launch(mut child: Child) -> Result<()> {
     let started = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
@@ -307,12 +344,21 @@ async fn launch(base: Option<&Path>, extra_args: &[String]) -> Result<()> {
     }
 }
 
-fn ensure_plain_launch(boosters: &Access) -> Result<()> {
-    ensure!(
-        boosters.launch_args().is_empty(),
-        "A Steam precisa ser localizada para lançar o CS2 com os argumentos do FPS+."
-    );
-    Ok(())
+#[derive(Debug, thiserror::Error)]
+#[error("{}", play::FPS_BUSY)]
+struct FpsBusy;
+
+fn with_launch_gate<T>(boosters: &Access, start: impl FnOnce(&[String]) -> Result<T>) -> Result<T> {
+    let _guard = boosters.gate.try_lock().map_err(|_| FpsBusy)?;
+    start(&boosters.launch_args())
+}
+
+fn launch_outcome(result: &Result<()>) -> Outcome {
+    match result {
+        Ok(()) => Outcome::Succeeded,
+        Err(error) if error.is::<FpsBusy>() => Outcome::FpsBusy,
+        Err(_) => Outcome::Failed,
+    }
 }
 
 pub(crate) fn open_url(url: PCWSTR) -> Result<()> {
@@ -463,6 +509,85 @@ mod tests {
     use super::*;
 
     #[test]
+    fn busy_fps_gate_reports_the_error_and_retries_after_releasing_the_gate() {
+        use slint::platform::{
+            Platform, WindowAdapter,
+            software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+        };
+        use std::rc::Rc;
+
+        struct Headless;
+        impl Platform for Headless {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+            }
+        }
+        slint::platform::set_platform(Box::new(Headless)).unwrap();
+        let ui = MainWindow::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let boosters = Access::new(dir.path());
+        let guard = boosters.gate.try_lock().unwrap();
+        let result = with_launch_gate(&boosters, |_| panic!("lançamento com o FPS+ ocupado"));
+        let outcome = launch_outcome(&result);
+        assert_eq!(result.unwrap_err().to_string(), "O FPS+ está ocupado.");
+
+        let now = Duration::ZERO;
+        let (machine, _) = play::step(
+            Machine::default(),
+            Input::Poll(Reading {
+                steam_open: true,
+                signed_in: true,
+                installed: true,
+                ..Reading::default()
+            }),
+            now,
+        );
+        let (machine, _) = play::step(machine, Input::Start { gamersclub: false }, now);
+        let (machine, action) = play::step(
+            machine,
+            Input::Finished {
+                action: Action::Prepare,
+                outcome: Outcome::Succeeded,
+            },
+            now,
+        );
+        assert_eq!(action, Some(Action::Launch));
+
+        let (machine, action) = play::step(
+            machine,
+            Input::Finished {
+                action: Action::Launch,
+                outcome,
+            },
+            now,
+        );
+        assert_eq!(action, None);
+        show_view(&ui, machine.view(now));
+        assert_eq!(ui.global::<Play>().get_error(), "O FPS+ está ocupado.");
+        assert_eq!(play::step(machine, Input::Tick, now).1, None);
+        drop(guard);
+
+        let (machine, action) = play::step(machine, Input::Tick, POLL_INTERVAL);
+        assert_eq!(action, Some(Action::Launch));
+        let result = with_launch_gate(&boosters, |args| {
+            assert!(args.is_empty());
+            assert!(boosters.gate.try_lock().is_err());
+            Ok(())
+        });
+        let _guard_during_wait = boosters.gate.try_lock().unwrap();
+        let (machine, _) = play::step(
+            machine,
+            Input::Finished {
+                action: Action::Launch,
+                outcome: launch_outcome(&result),
+            },
+            POLL_INTERVAL,
+        );
+        show_view(&ui, machine.view(POLL_INTERVAL));
+        assert_eq!(ui.global::<Play>().get_error(), "");
+    }
+
+    #[test]
     fn passes_each_extra_argument_once_without_a_shell() {
         let base = Path::new(r"C:\Steam de teste");
         let args = ["-novid".into(), "+exemplo".into(), "com espaço".into()];
@@ -471,6 +596,35 @@ mod tests {
         assert_eq!(
             command.get_args().collect::<Vec<_>>(),
             ["-applaunch", "730", "-novid", "+exemplo", "com espaço"]
+        );
+    }
+
+    #[test]
+    fn profile_exec_is_last_and_reflex_filters_extra_arguments() {
+        let profile = crate::apply::Launch {
+            args: vec![
+                "-NOREFLEX".into(),
+                "-THREADS".into(),
+                "6".into(),
+                "+exec".into(),
+                "outro".into(),
+            ],
+            reflex: true,
+            exec: true,
+        };
+        assert_eq!(
+            profile_args(
+                &[
+                    "-threads".into(),
+                    "9".into(),
+                    "-noreflex".into(),
+                    "-novid".into()
+                ],
+                &profile
+            ),
+            [
+                "-novid", "-THREADS", "6", "+exec", "outro", "+exec", "velocs"
+            ]
         );
     }
 }
