@@ -1,0 +1,1400 @@
+import { LineEdit, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Button, ModalBackdrop, Selector, StateNotice, Switch } from "components.slint";
+import { ClipItem, Clips, ClipsListState, ClipsState } from "clips_model.slint";
+
+global ClipsFormat {
+    public pure function state-label(state: ClipsState) -> string {
+        if (state == ClipsState.off) { return "Desligado"; }
+        if (state == ClipsState.waiting-game) { return "Aguardando o CS2"; }
+        if (state == ClipsState.connecting) { return "Conectando ao OBS"; }
+        if (state == ClipsState.recording) { return "Gravando"; }
+        if (state == ClipsState.obs-closed) { return "OBS fechado ou WebSocket desligado"; }
+        if (state == ClipsState.bad-password) { return "Senha do OBS recusada"; }
+        if (state == ClipsState.replay-disabled) { return "Replay Buffer desativado no OBS"; }
+        if (state == ClipsState.hotkey-busy) { return "Atalho em uso por outro programa"; }
+        if (state == ClipsState.port-busy) { return "Porta ocupada"; }
+        return "Erro";
+    }
+
+    public pure function state-color(state: ClipsState) -> color {
+        if (state == ClipsState.recording) { return Theme.good; }
+        if (state == ClipsState.waiting-game || state == ClipsState.connecting) { return Theme.warn; }
+        if (state == ClipsState.off) { return Theme.text-40; }
+        return Theme.bad;
+    }
+
+    public pure function origin-label(origin: string) -> string {
+        if (origin == "auto") { return "Automático"; }
+        if (origin == "hotkey") { return "Atalho"; }
+        return origin;
+    }
+
+    public pure function key-token(text: string) -> string {
+        if (text == Key.F1) { return "F1"; }
+        if (text == Key.F2) { return "F2"; }
+        if (text == Key.F3) { return "F3"; }
+        if (text == Key.F4) { return "F4"; }
+        if (text == Key.F5) { return "F5"; }
+        if (text == Key.F6) { return "F6"; }
+        if (text == Key.F7) { return "F7"; }
+        if (text == Key.F8) { return "F8"; }
+        if (text == Key.F9) { return "F9"; }
+        if (text == Key.F10) { return "F10"; }
+        if (text == Key.F11) { return "F11"; }
+        if (text == Key.F12) { return "F12"; }
+        if (text == Key.F13) { return "F13"; }
+        if (text == Key.F14) { return "F14"; }
+        if (text == Key.F15) { return "F15"; }
+        if (text == Key.F16) { return "F16"; }
+        if (text == Key.F17) { return "F17"; }
+        if (text == Key.F18) { return "F18"; }
+        if (text == Key.F19) { return "F19"; }
+        if (text == Key.F20) { return "F20"; }
+        if (text == Key.F21) { return "F21"; }
+        if (text == Key.F22) { return "F22"; }
+        if (text == Key.F23) { return "F23"; }
+        if (text == Key.F24) { return "F24"; }
+        if (text == "a" || text == "A") { return "A"; }
+        if (text == "b" || text == "B") { return "B"; }
+        if (text == "c" || text == "C") { return "C"; }
+        if (text == "d" || text == "D") { return "D"; }
+        if (text == "e" || text == "E") { return "E"; }
+        if (text == "f" || text == "F") { return "F"; }
+        if (text == "g" || text == "G") { return "G"; }
+        if (text == "h" || text == "H") { return "H"; }
+        if (text == "i" || text == "I") { return "I"; }
+        if (text == "j" || text == "J") { return "J"; }
+        if (text == "k" || text == "K") { return "K"; }
+        if (text == "l" || text == "L") { return "L"; }
+        if (text == "m" || text == "M") { return "M"; }
+        if (text == "n" || text == "N") { return "N"; }
+        if (text == "o" || text == "O") { return "O"; }
+        if (text == "p" || text == "P") { return "P"; }
+        if (text == "q" || text == "Q") { return "Q"; }
+        if (text == "r" || text == "R") { return "R"; }
+        if (text == "s" || text == "S") { return "S"; }
+        if (text == "t" || text == "T") { return "T"; }
+        if (text == "u" || text == "U") { return "U"; }
+        if (text == "v" || text == "V") { return "V"; }
+        if (text == "w" || text == "W") { return "W"; }
+        if (text == "x" || text == "X") { return "X"; }
+        if (text == "y" || text == "Y") { return "Y"; }
+        if (text == "z" || text == "Z") { return "Z"; }
+        if (text == "0" || text == "1" || text == "2" || text == "3" || text == "4"
+            || text == "5" || text == "6" || text == "7" || text == "8" || text == "9") {
+            return text;
+        }
+        return "";
+    }
+
+    public pure function is-modifier-key(text: string) -> bool {
+        return text == Key.Control || text == Key.ControlR
+            || text == Key.Alt || text == Key.AltGr
+            || text == Key.Shift || text == Key.ShiftR
+            || text == Key.Meta || text == Key.MetaR;
+    }
+
+    public pure function build-hotkey(ctrl: bool, alt: bool, shift: bool, meta: bool, key: string) -> string {
+        return (ctrl ? "Ctrl+" : "")
+            + (alt ? "Alt+" : "")
+            + (shift ? "Shift+" : "")
+            + (meta ? "Win+" : "")
+            + key;
+    }
+}
+
+component GearButton inherits Rectangle {
+    callback clicked();
+
+    width: 36px;
+    height: 36px;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.text-60 : #ffffff18;
+    background: touch.has-hover ? #252528 : #202023;
+
+    accessible-role: button;
+    accessible-label: "Configurações dos clips";
+    accessible-action-default => { root.clicked(); }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Image {
+        width: 18px;
+        height: 18px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: @image-url("assets/icons/gear.svg");
+        colorize: touch.has-hover ? Theme.foreground : Theme.text-85;
+    }
+}
+
+component MenuOption inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+
+    height: 32px;
+    border-radius: 6px;
+    background: touch.has-hover ? #ffffff14 : transparent;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+
+        Text {
+            text: root.label;
+            font-size: 13px;
+            font-weight: root.active ? 600 : 400;
+            color: root.active ? Theme.accent : Theme.foreground;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component MapSelector inherits Rectangle {
+    in property <[string]> maps;
+    in property <string> current;
+    callback selected(string);
+
+    height: 34px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.text-60 : #ffffff20;
+    background: touch.has-hover ? #26262a : #202024;
+
+    accessible-role: button;
+    accessible-label: "Mapa: " + (root.current != "" ? root.current : "Todos");
+    accessible-action-default => { menu.show(); }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                menu.show();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { menu.show(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 8px;
+
+        Text {
+            text: root.current != "" ? root.current : "Todos";
+            font-size: 13px;
+            color: Theme.foreground;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+
+        Text {
+            text: "▾";
+            font-size: 11px;
+            color: Theme.text-60;
+            vertical-alignment: center;
+        }
+    }
+
+    menu := PopupWindow {
+        x: 0px;
+        y: root.height + 4px;
+        width: max(root.width, 160px);
+
+        Rectangle {
+            background: #212124;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: #ffffff1f;
+            drop-shadow-color: #00000080;
+            drop-shadow-blur: 16px;
+
+            VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+
+                MenuOption {
+                    label: "Todos";
+                    active: root.current == "";
+                    clicked => {
+                        root.selected("");
+                        menu.close();
+                    }
+                }
+
+                for map-name in root.maps: MenuOption {
+                    label: map-name;
+                    active: root.current == map-name;
+                    clicked => {
+                        root.selected(map-name);
+                        menu.close();
+                    }
+                }
+            }
+        }
+    }
+}
+
+component FilterGroup inherits VerticalLayout {
+    in property <string> label;
+
+    spacing: 4px;
+
+    Text {
+        text: root.label;
+        font-size: 11px;
+        font-weight: 500;
+        color: Theme.text-60;
+    }
+
+    @children
+}
+
+component ClipCard inherits Rectangle {
+    in property <ClipItem> item;
+    in property <bool> slot-active;
+    in property <length> thumb-height;
+    callback request-rename(string, string);
+
+    visible: root.slot-active;
+    background: card-touch.has-hover ? Theme.card-hover : Theme.card;
+    border-radius: Theme.radius;
+    border-width: root.item.selected ? 2px : Theme.card-border-width;
+    border-color: root.item.selected ? Theme.accent
+        : card-focus.has-focus ? Theme.text-60
+        : card-touch.has-hover ? #2e2e33
+        : Theme.border;
+    opacity: root.item.missing ? 0.45 : 1.0;
+    clip: true;
+    animate background { duration: 150ms; easing: ease-out; }
+    animate border-color { duration: 150ms; easing: ease-out; }
+
+    accessible-role: button;
+    accessible-label: root.item.title;
+    accessible-enabled: root.slot-active;
+    accessible-action-default => {
+        if (root.slot-active && !root.item.missing) {
+            Clips.open(root.item.id);
+        }
+    }
+
+    card-focus := FocusScope {
+        enabled: root.slot-active;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                if (!root.item.missing) {
+                    Clips.open(root.item.id);
+                }
+                return accept;
+            }
+            reject
+        }
+    }
+
+    card-touch := TouchArea {
+        enabled: root.slot-active;
+        mouse-cursor: root.item.missing ? default : pointer;
+        clicked => {
+            if (!root.item.missing) {
+                Clips.open(root.item.id);
+            }
+        }
+    }
+
+    VerticalLayout {
+        spacing: 0px;
+
+        // Área 16:9 sem miniatura: ícone de claquete sobre degradê.
+        Rectangle {
+            height: root.thumb-height;
+            background: @linear-gradient(135deg, #202824 0%, #141418 100%);
+            clip: true;
+
+            Image {
+                width: 34px;
+                height: 34px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: @image-url("assets/icons/clapperboard.svg");
+                colorize: #ffffff50;
+            }
+
+            // Caixa de seleção no canto superior esquerdo.
+            Rectangle {
+                x: 8px;
+                y: 8px;
+                width: 22px;
+                height: 22px;
+                border-radius: 5px;
+                border-width: 1px;
+                border-color: root.item.selected ? Theme.accent
+                    : sel-touch.has-hover ? Theme.foreground
+                    : #ffffff55;
+                background: root.item.selected ? Theme.accent : #141416cc;
+
+                accessible-role: checkbox;
+                accessible-label: "Selecionar " + root.item.title;
+                accessible-checkable: true;
+                accessible-checked: root.item.selected;
+                accessible-action-default => { Clips.toggle-select(root.item.id); }
+
+                sel-touch := TouchArea {
+                    enabled: root.slot-active;
+                    mouse-cursor: pointer;
+                    clicked => { Clips.toggle-select(root.item.id); }
+                }
+
+                if root.item.selected: Text {
+                    text: "✓";
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: #0a140d;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // Estrela de favorito no canto superior direito.
+            Rectangle {
+                x: parent.width - self.width - 8px;
+                y: 8px;
+                width: 26px;
+                height: 26px;
+                border-radius: 6px;
+                background: fav-touch.has-hover ? #141416ee : #141416aa;
+
+                accessible-role: button;
+                accessible-label: root.item.favorite ? "Remover dos favoritos" : "Favoritar";
+                accessible-checkable: true;
+                accessible-checked: root.item.favorite;
+                accessible-action-default => { Clips.toggle-favorite(root.item.id); }
+
+                fav-touch := TouchArea {
+                    enabled: root.slot-active;
+                    mouse-cursor: pointer;
+                    clicked => { Clips.toggle-favorite(root.item.id); }
+                }
+
+                Text {
+                    text: root.item.favorite ? "★" : "☆";
+                    font-size: 15px;
+                    color: root.item.favorite ? Theme.warn : Theme.text-85;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            if root.item.missing: Rectangle {
+                x: 8px;
+                y: parent.height - self.height - 8px;
+                height: 22px;
+                width: missing-txt.preferred-width + 14px;
+                border-radius: 5px;
+                background: #141416e6;
+                border-width: 1px;
+                border-color: #ff646766;
+
+                missing-txt := Text {
+                    text: "Arquivo não encontrado";
+                    font-size: 11px;
+                    font-weight: 600;
+                    color: #ff9496;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Informações do cartão.
+        VerticalLayout {
+            padding-left: 12px;
+            padding-right: 10px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            spacing: 6px;
+
+            HorizontalLayout {
+                spacing: 6px;
+                height: 24px;
+
+                Text {
+                    text: root.item.title;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.foreground;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+
+                more-btn := Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 6px;
+                    background: more-touch.has-hover ? #ffffff18 : transparent;
+
+                    accessible-role: button;
+                    accessible-label: "Mais opções de " + root.item.title;
+                    accessible-action-default => { card-menu.show(); }
+
+                    more-touch := TouchArea {
+                        enabled: root.slot-active;
+                        mouse-cursor: pointer;
+                        clicked => { card-menu.show(); }
+                    }
+
+                    Text {
+                        text: "...";
+                        font-size: 13px;
+                        font-weight: 700;
+                        color: Theme.text-85;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    card-menu := PopupWindow {
+                        x: more-btn.width - 176px;
+                        y: more-btn.height + 4px;
+                        width: 176px;
+
+                        Rectangle {
+                            background: #212124;
+                            border-radius: 8px;
+                            border-width: 1px;
+                            border-color: #ffffff1f;
+                            drop-shadow-color: #00000080;
+                            drop-shadow-blur: 16px;
+
+                            VerticalLayout {
+                                padding: 4px;
+                                spacing: 2px;
+
+                                MenuOption {
+                                    label: "Abrir";
+                                    clicked => {
+                                        Clips.open(root.item.id);
+                                        card-menu.close();
+                                    }
+                                }
+                                MenuOption {
+                                    label: "Mostrar na pasta";
+                                    clicked => {
+                                        Clips.reveal(root.item.id);
+                                        card-menu.close();
+                                    }
+                                }
+                                MenuOption {
+                                    label: "Renomear";
+                                    clicked => {
+                                        root.request-rename(root.item.id, root.item.title);
+                                        card-menu.close();
+                                    }
+                                }
+                                MenuOption {
+                                    label: "Favoritar";
+                                    active: root.item.favorite;
+                                    clicked => {
+                                        Clips.toggle-favorite(root.item.id);
+                                        card-menu.close();
+                                    }
+                                }
+                                MenuOption {
+                                    label: "Selecionar";
+                                    active: root.item.selected;
+                                    clicked => {
+                                        Clips.toggle-select(root.item.id);
+                                        card-menu.close();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Linha de mapa, kills, headshots e origem.
+            HorizontalLayout {
+                spacing: 6px;
+                height: 20px;
+
+                if root.item.map != "": Text {
+                    text: root.item.map;
+                    font-size: 12px;
+                    font-weight: 500;
+                    color: Theme.text-85;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.item.kills + " kills";
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                }
+
+                if root.item.headshots > 0: Text {
+                    text: root.item.headshots + " HS";
+                    font-size: 11px;
+                    color: Theme.text-60;
+                    vertical-alignment: center;
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                if root.item.origin != "": Text {
+                    text: ClipsFormat.origin-label(root.item.origin);
+                    font-size: 11px;
+                    color: Theme.text-60;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            // Linha de data e tamanho.
+            HorizontalLayout {
+                spacing: 8px;
+                height: 18px;
+
+                Text {
+                    text: root.item.date-label;
+                    font-size: 11px;
+                    color: Theme.text-60;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.item.size-label;
+                    font-size: 11px;
+                    color: Theme.text-60;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+component ClipsSettingsDialog inherits ModalBackdrop {
+    callback close();
+
+    property <bool> capturing-hotkey;
+    property <string> hotkey-error;
+    property <string> port-text: "" + Clips.obs-port;
+    property <string> password-text;
+    property <int> synced-port: Clips.obs-port;
+
+    changed synced-port => {
+        if (!port-edit.has-focus) {
+            root.port-text = "" + root.synced-port;
+        }
+    }
+
+    dialog-width: 520px;
+    dismissed => {
+        root.capturing-hotkey = false;
+        root.close();
+    }
+
+    hotkey-focus := FocusScope {
+        enabled: root.capturing-hotkey;
+        key-pressed(event) => {
+            if (!root.capturing-hotkey) {
+                return reject;
+            }
+            if (event.text == Key.Escape && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta) {
+                root.capturing-hotkey = false;
+                return accept;
+            }
+            if (ClipsFormat.is-modifier-key(event.text)) {
+                return accept;
+            }
+            let key = ClipsFormat.key-token(event.text);
+            let combo = key != ""
+                ? ClipsFormat.build-hotkey(event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta, key)
+                : "";
+            if (combo != "" && Clips.set-hotkey(combo)) {
+                root.hotkey-error = "";
+                root.capturing-hotkey = false;
+            } else {
+                root.hotkey-error = "Use de 1 a 4 modificadores e uma tecla.";
+                root.capturing-hotkey = false;
+            }
+            accept
+        }
+    }
+
+    // Cabeçalho.
+    HorizontalLayout {
+        spacing: 12px;
+
+        Text {
+            text: "Configurações dos clips";
+            font-size: 18px;
+            font-weight: 600;
+            color: Theme.foreground;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        Rectangle {
+            width: 28px;
+            height: 28px;
+            border-radius: 7px;
+            background: close-touch.has-hover ? #ffffff14 : transparent;
+
+            accessible-role: button;
+            accessible-label: "Fechar configurações";
+            accessible-action-default => { root.close(); }
+
+            close-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.close(); }
+            }
+
+            Image {
+                width: 12px;
+                height: 12px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: @image-url("assets/icons/close.svg");
+                colorize: Theme.text-85;
+            }
+        }
+    }
+
+    // Gravar clips.
+    HorizontalLayout {
+        spacing: 12px;
+
+        Text {
+            text: "Gravar clips";
+            font-size: 14px;
+            font-weight: 500;
+            color: Theme.foreground;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        Switch {
+            y: (parent.height - self.height) / 2;
+            checked: Clips.enabled;
+            label: "Gravar clips";
+            toggled(v) => { Clips.set-enabled(v); }
+        }
+    }
+
+    // Clips automáticos.
+    HorizontalLayout {
+        spacing: 12px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            Text {
+                text: "Clips automáticos";
+                font-size: 14px;
+                font-weight: 500;
+                color: Theme.foreground;
+            }
+
+            Text {
+                text: "Salva rounds com 3 kills ou mais, ou 2 kills em até 3 segundos.";
+                font-size: 12px;
+                color: Theme.text-60;
+                wrap: word-wrap;
+            }
+        }
+
+        Switch {
+            y: (parent.height - self.height) / 2;
+            checked: Clips.auto;
+            label: "Clips automáticos";
+            toggled(v) => { Clips.set-auto(v); }
+        }
+    }
+
+    // Atalho para salvar.
+    VerticalLayout {
+        spacing: 6px;
+
+        HorizontalLayout {
+            spacing: 12px;
+
+            Text {
+                text: "Atalho para salvar";
+                font-size: 14px;
+                font-weight: 500;
+                color: Theme.foreground;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            Rectangle {
+                width: 180px;
+                height: 34px;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: root.capturing-hotkey ? Theme.accent
+                    : hk-touch.has-hover ? Theme.text-60
+                    : #ffffff20;
+                background: root.capturing-hotkey ? #023f26 : #202024;
+
+                accessible-role: button;
+                accessible-label: root.capturing-hotkey
+                    ? "Pressione o atalho para salvar"
+                    : "Atalho para salvar: " + Clips.hotkey-label;
+                accessible-action-default => {
+                    root.hotkey-error = "";
+                    root.capturing-hotkey = true;
+                    hotkey-focus.focus();
+                }
+
+                hk-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.hotkey-error = "";
+                        root.capturing-hotkey = true;
+                        hotkey-focus.focus();
+                    }
+                }
+
+                Text {
+                    text: root.capturing-hotkey ? "Pressione o atalho..." : Clips.hotkey-label;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: root.capturing-hotkey ? #00ff73 : Theme.foreground;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+
+        if root.hotkey-error != "": Text {
+            text: root.hotkey-error;
+            font-size: 12px;
+            color: Theme.bad;
+            wrap: word-wrap;
+        }
+    }
+
+    Rectangle {
+        height: 1px;
+        background: #ffffff14;
+    }
+
+    // Porta e Senha do OBS.
+    HorizontalLayout {
+        spacing: 12px;
+
+        VerticalLayout {
+            width: 128px;
+            spacing: 4px;
+
+            Text {
+                text: "Porta do OBS";
+                font-size: 12px;
+                font-weight: 500;
+                color: Theme.text-85;
+            }
+
+            port-edit := LineEdit {
+                height: 34px;
+                text <=> root.port-text;
+                input-type: InputType.number;
+                accessible-label: "Porta do OBS";
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+
+            Text {
+                text: "Senha do OBS";
+                font-size: 12px;
+                font-weight: 500;
+                color: Theme.text-85;
+            }
+
+            LineEdit {
+                height: 34px;
+                text <=> root.password-text;
+                input-type: InputType.password;
+                placeholder-text: Clips.has-password ? "Senha salva" : "Opcional";
+                accessible-label: "Senha do OBS";
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+
+        Button {
+            text: "Salvar OBS";
+            clicked => {
+                if (root.port-text.is-float()) {
+                    Clips.set-obs(round(root.port-text.to-float()), root.password-text);
+                    root.password-text = "";
+                }
+            }
+        }
+
+        Button {
+            text: "Testar conexão";
+            clicked => { Clips.test-obs(); }
+        }
+    }
+
+    if Clips.message != "": HorizontalLayout {
+        spacing: 8px;
+
+        Rectangle {
+            width: 8px;
+            height: 8px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: ClipsFormat.state-color(Clips.state);
+        }
+
+        Text {
+            text: ClipsFormat.state-label(Clips.state) + " — " + Clips.message;
+            font-size: 12px;
+            color: Theme.text-85;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+
+    // Passos de configuração do OBS.
+    Rectangle {
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: #ffffff12;
+        background: #141416;
+
+        VerticalLayout {
+            padding: 12px;
+            spacing: 4px;
+
+            Text {
+                text: "1. Abra o OBS Studio.";
+                font-size: 12px;
+                color: Theme.text-60;
+                wrap: word-wrap;
+            }
+            Text {
+                text: "2. Ferramentas > Configurações do servidor WebSocket: ative.";
+                font-size: 12px;
+                color: Theme.text-60;
+                wrap: word-wrap;
+            }
+            Text {
+                text: "3. Configurações > Saída > Replay Buffer: ative e escolha a duração.";
+                font-size: 12px;
+                color: Theme.text-60;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+export component ClipsScreen inherits Rectangle {
+    property <bool> settings-open;
+    property <bool> confirm-delete-open;
+    property <bool> rename-open;
+    property <string> rename-id;
+    property <string> rename-title;
+    property <string> synced-query: Clips.query;
+
+    property <int> origin-index:
+        Clips.origin == "auto" ? 1
+        : Clips.origin == "hotkey" ? 2
+        : 0;
+
+    property <int> period-index:
+        Clips.period == "24h" ? 1
+        : Clips.period == "7d" ? 2
+        : Clips.period == "30d" ? 3
+        : 0;
+
+    property <bool> has-filters:
+        Clips.min-kills > 0
+        || Clips.map != ""
+        || Clips.origin != ""
+        || Clips.period != ""
+        || Clips.query != "";
+
+    changed synced-query => {
+        if (!search-input.has-focus) {
+            search-input.text = root.synced-query;
+        }
+    }
+
+    function clear-all-filters() {
+        search-input.text = "";
+        Clips.set-filter-min-kills(0);
+        Clips.set-filter-map("");
+        Clips.set-filter-origin("");
+        Clips.set-filter-period("");
+        Clips.set-filter-query("");
+    }
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 14px;
+
+        // Topo: título, busca, salvar agora e configurações.
+        HorizontalLayout {
+            spacing: 10px;
+            height: 36px;
+
+            Text {
+                text: "Clips";
+                font-size: 24px;
+                font-weight: 600;
+                color: Theme.foreground;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            // Campo de busca "Buscar clips".
+            Rectangle {
+                width: 240px;
+                height: 36px;
+                border-radius: Theme.radius;
+                border-width: 1px;
+                border-color: search-input.has-focus ? Theme.text-60 : #ffffff18;
+                background: #19191b;
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 8px;
+
+                    Image {
+                        width: 14px;
+                        height: 14px;
+                        y: (parent.height - self.height) / 2;
+                        source: @image-url("assets/icons/search.svg");
+                        colorize: Theme.text-40;
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        clip: true;
+
+                        if search-input.text == "": Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: "Buscar clips";
+                            font-size: 13px;
+                            color: Theme.text-40;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        search-input := TextInput {
+                            width: parent.width;
+                            height: parent.height;
+                            text: Clips.query;
+                            single-line: true;
+                            font-size: 13px;
+                            color: Theme.foreground;
+                            vertical-alignment: center;
+                            accessible-label: "Buscar clips";
+                            edited => { Clips.set-filter-query(self.text); }
+                        }
+                    }
+                }
+            }
+
+            Button {
+                text: "Salvar clip agora";
+                enabled: Clips.state == ClipsState.recording;
+                clicked => { Clips.save-now(); }
+            }
+
+            GearButton {
+                clicked => { root.settings-open = true; }
+            }
+        }
+
+        // Faixa de estado.
+        Rectangle {
+            background: Theme.card;
+            border-radius: Theme.radius;
+            border-width: Theme.card-border-width;
+            border-color: Theme.border;
+
+            VerticalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 6px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 4px;
+                        background: ClipsFormat.state-color(Clips.state);
+                    }
+
+                    Text {
+                        text: ClipsFormat.state-label(Clips.state);
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: Theme.foreground;
+                        vertical-alignment: center;
+                    }
+
+                    if Clips.message != "": Text {
+                        text: Clips.message;
+                        font-size: 12px;
+                        color: Theme.text-60;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                }
+
+                if Clips.needs-game-restart: Text {
+                    text: "Feche e abra o CS2 para começar a receber os abates.";
+                    font-size: 12px;
+                    font-weight: 500;
+                    color: Theme.warn;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        // Filtros em seletores.
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+
+            FilterGroup {
+                label: "Abates";
+                width: 124px;
+
+                Selector {
+                    label: "Abates";
+                    options: ["Todos", "1+", "2+", "3+", "4+", "5"];
+                    current-index: clamp(Clips.min-kills, 0, 5);
+                    selected(idx) => { Clips.set-filter-min-kills(idx); }
+                }
+            }
+
+            FilterGroup {
+                label: "Mapa";
+                width: 170px;
+
+                MapSelector {
+                    maps: Clips.maps;
+                    current: Clips.map;
+                    selected(m) => { Clips.set-filter-map(m); }
+                }
+            }
+
+            FilterGroup {
+                label: "Salvo por";
+                width: 150px;
+
+                Selector {
+                    label: "Salvo por";
+                    options: ["Todos", "Automático", "Atalho"];
+                    current-index: root.origin-index;
+                    selected(idx) => {
+                        Clips.set-filter-origin(
+                            idx == 1 ? "auto"
+                            : idx == 2 ? "hotkey"
+                            : ""
+                        );
+                    }
+                }
+            }
+
+            FilterGroup {
+                label: "Data";
+                width: 140px;
+
+                Selector {
+                    label: "Data";
+                    options: ["Sempre", "24 horas", "7 dias", "30 dias"];
+                    current-index: root.period-index;
+                    selected(idx) => {
+                        Clips.set-filter-period(
+                            idx == 1 ? "24h"
+                            : idx == 2 ? "7d"
+                            : idx == 3 ? "30d"
+                            : ""
+                        );
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: end;
+
+                Button {
+                    text: "Limpar filtros";
+                    height: 34px;
+                    enabled: root.has-filters;
+                    clicked => { root.clear-all-filters(); }
+                }
+            }
+        }
+
+        // Barra de seleção.
+        if Clips.selected-count > 0: Rectangle {
+            height: 48px;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: #13f28744;
+            background: #13f28714;
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 12px;
+                spacing: 8px;
+
+                Text {
+                    text: Clips.selected-count + " selecionados";
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.foreground;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+
+                Button {
+                    text: "Copiar";
+                    height: 32px;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { Clips.copy(); }
+                }
+
+                Button {
+                    text: "Excluir";
+                    height: 32px;
+                    y: (parent.height - self.height) / 2;
+                    border-color: #ff646766;
+                    clicked => { root.confirm-delete-open = true; }
+                }
+
+                Button {
+                    text: "Limpar seleção";
+                    height: 32px;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { Clips.clear-selection(); }
+                }
+            }
+        }
+
+        // Estados da lista.
+        if Clips.list-state == ClipsListState.loading: StateNotice {
+            title: "Carregando clips...";
+            loading: true;
+        }
+
+        if Clips.list-state == ClipsListState.empty: StateNotice {
+            title: "Nenhum clip ainda";
+            detail: "Ligue a gravação e jogue: os rounds com 3 kills ou mais aparecem aqui. Você também pode salvar com " + Clips.hotkey-label + ".";
+            action-label: "Configurar gravação";
+            action => { root.settings-open = true; }
+        }
+
+        if Clips.list-state == ClipsListState.no-results: StateNotice {
+            title: "Nenhum clip encontrado";
+            detail: "Tente outras palavras ou remova um filtro.";
+        }
+
+        if Clips.list-state == ClipsListState.error: StateNotice {
+            title: "Não foi possível carregar os clips.";
+            detail: Clips.message;
+            error: true;
+            action-label: "Tentar de novo";
+            action => { Clips.refresh(); }
+        }
+
+        // Grade de 4 colunas, gap 12.
+        if Clips.list-state == ClipsListState.ready: list-scroll := ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+
+            property <length> card-w: max(0px, (self.visible-width - 36px) / 4);
+            property <length> thumb-h: self.card-w * 9 / 16;
+            property <length> card-h: self.thumb-h + 96px;
+
+            VerticalLayout {
+                spacing: 12px;
+                padding-bottom: 24px;
+                alignment: start;
+
+                for row in ceil(Clips.items.length / 4): HorizontalLayout {
+                    spacing: 12px;
+                    height: list-scroll.card-h;
+
+                    for col in 4: ClipCard {
+                        property <int> idx: row * 4 + col;
+                        property <bool> valid: self.idx < Clips.items.length;
+                        slot-active: self.valid;
+                        width: list-scroll.card-w;
+                        height: list-scroll.card-h;
+                        thumb-height: list-scroll.thumb-h;
+                        item: self.valid ? Clips.items[self.idx] : {
+                            id: "",
+                            title: "",
+                            map: "",
+                            kills: 0,
+                            headshots: 0,
+                            origin: "",
+                            date-label: "",
+                            size-label: "",
+                            favorite: false,
+                            missing: false,
+                            selected: false,
+                        };
+                        request-rename(id, current-title) => {
+                            root.rename-id = id;
+                            root.rename-title = current-title;
+                            root.rename-open = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Diálogo de configurações dos clips.
+    if root.settings-open: ClipsSettingsDialog {
+        width: parent.width;
+        height: parent.height;
+        close => { root.settings-open = false; }
+    }
+
+    // Diálogo de confirmação de exclusão.
+    if root.confirm-delete-open: ModalBackdrop {
+        width: parent.width;
+        height: parent.height;
+        dialog-width: 420px;
+        dismissed => { root.confirm-delete-open = false; }
+
+        Text {
+            text: "Mandar " + Clips.selected-count + " clips para a Lixeira?";
+            font-size: 17px;
+            font-weight: 600;
+            color: Theme.foreground;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+
+            Button {
+                text: "Cancelar";
+                clicked => { root.confirm-delete-open = false; }
+            }
+
+            Button {
+                text: "Excluir";
+                border-color: Theme.bad;
+                clicked => {
+                    root.confirm-delete-open = false;
+                    Clips.delete-selected();
+                }
+            }
+        }
+    }
+
+    // Diálogo de renomear clip.
+    if root.rename-open: ModalBackdrop {
+        width: parent.width;
+        height: parent.height;
+        dialog-width: 420px;
+        dismissed => { root.rename-open = false; }
+
+        Text {
+            text: "Renomear clip";
+            font-size: 17px;
+            font-weight: 600;
+            color: Theme.foreground;
+        }
+
+        rename-edit := LineEdit {
+            height: 36px;
+            text <=> root.rename-title;
+            accessible-label: "Novo título do clip";
+            init => { self.focus(); }
+            accepted => {
+                if (self.text != "") {
+                    Clips.rename(root.rename-id, self.text);
+                    root.rename-open = false;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+
+            Button {
+                text: "Cancelar";
+                clicked => { root.rename-open = false; }
+            }
+
+            Button {
+                text: "Salvar";
+                enabled: root.rename-title != "";
+                clicked => {
+                    Clips.rename(root.rename-id, root.rename-title);
+                    root.rename-open = false;
+                }
+            }
+        }
+    }
+}

@@ -1,7 +1,8 @@
 import { Theme } from "theme.slint";
-import { ModeBadge } from "components.slint";
+import { ModeBadge, Spinner } from "components.slint";
 import { Nav, Screen } from "nav.slint";
 import { Play, PlayState } from "play_model.slint";
+import { Apply, ApplyState } from "apply_model.slint";
 
 component QuickIcon inherits Rectangle {
     in property <Screen> screen;
@@ -336,6 +337,236 @@ component PlaySection inherits VerticalLayout {
     }
 }
 
+component NoticeActionButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    callback clicked();
+
+    height: 26px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.primary ? #13f28766
+        : focus.has-focus ? Theme.text-60
+        : #ffffff20;
+    background: root.primary ? (touch.has-hover ? #13f2872b : #13f2871a)
+        : (touch.has-hover ? #2b2b30 : #232327);
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+
+        Text {
+            text: root.text;
+            font-size: 11px;
+            font-weight: 600;
+            color: root.primary ? Theme.accent : Theme.foreground;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component DismissNoticeButton inherits Rectangle {
+    callback clicked();
+
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    background: touch.has-hover ? #ffffff18 : transparent;
+
+    accessible-role: button;
+    accessible-label: "Dispensar aviso";
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Text {
+        text: "×";
+        font-size: 14px;
+        font-weight: 600;
+        color: touch.has-hover ? Theme.foreground : Theme.text-60;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component ApplyNotice inherits Rectangle {
+    property <bool> is-failed: Apply.state == ApplyState.failed;
+    property <bool> is-warn: Apply.state == ApplyState.reopen || Apply.state == ApplyState.ready-new-key || Apply.state == ApplyState.ready-no-key;
+    property <bool> is-good: Apply.state == ApplyState.ready;
+    property <bool> show-state: Apply.state != ApplyState.idle && Apply.state != ApplyState.applied;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+
+        Rectangle {
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: root.is-failed ? #ff646755
+                : root.is-good ? #13f28744
+                : root.is-warn ? #ffb90044
+                : #ffffff18;
+            background: root.is-failed ? #ff64671a
+                : root.is-good ? #13f28712
+                : root.is-warn ? #ffb90012
+                : #232327;
+
+            VerticalLayout {
+                padding: 10px;
+                spacing: 6px;
+
+                if Apply.state == ApplyState.syncing: HorizontalLayout {
+                    spacing: 8px;
+
+                    Spinner {
+                        size: 12px;
+                        y: (parent.height - self.height) / 2;
+                    }
+
+                    Text {
+                        text: "Atualizando seu PRO Config";
+                        font-size: 11px;
+                        font-weight: 500;
+                        color: Theme.foreground;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                }
+
+                if Apply.state == ApplyState.ready: VerticalLayout {
+                    spacing: 3px;
+
+                    HorizontalLayout {
+                        spacing: 4px;
+
+                        Text {
+                            text: "PRO Config atualizado";
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Theme.accent;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        DismissNoticeButton {
+                            clicked => { Apply.dismiss(); }
+                        }
+                    }
+
+                    Text {
+                        text: "Pressione " + Apply.reload-label + " no jogo para aplicar.";
+                        font-size: 11px;
+                        color: Theme.text-85;
+                        wrap: word-wrap;
+                    }
+                }
+
+                if Apply.state == ApplyState.ready-new-key: VerticalLayout {
+                    spacing: 5px;
+
+                    Text {
+                        text: "Ative " + Apply.reload-label + " no jogo";
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.warn;
+                        wrap: word-wrap;
+                    }
+
+                    Text {
+                        text: "Execute velocs_reload uma vez no console do CS2.";
+                        font-size: 11px;
+                        color: Theme.text-85;
+                        wrap: word-wrap;
+                    }
+
+                    NoticeActionButton {
+                        text: "Copiar comando";
+                        clicked => { Apply.copy-command(); }
+                    }
+
+                    NoticeActionButton {
+                        text: "Executei o comando";
+                        primary: true;
+                        clicked => { Apply.confirm-command(); }
+                    }
+                }
+
+                if Apply.state == ApplyState.ready-no-key: VerticalLayout {
+                    spacing: 5px;
+
+                    Text {
+                        text: "Digite velocs_reload no console do CS2 para aplicar.";
+                        font-size: 11px;
+                        color: Theme.text-85;
+                        wrap: word-wrap;
+                    }
+
+                    NoticeActionButton {
+                        text: "Copiar comando";
+                        clicked => { Apply.copy-command(); }
+                    }
+                }
+
+                if Apply.state == ApplyState.reopen: Text {
+                    text: "Reabra o CS2 pelo VeloCS para aplicar seu PRO Config.";
+                    font-size: 11px;
+                    color: Theme.warn;
+                    wrap: word-wrap;
+                }
+
+                if Apply.state == ApplyState.failed: HorizontalLayout {
+                    spacing: 4px;
+
+                    Text {
+                        text: Apply.message;
+                        font-size: 11px;
+                        color: #ff9496;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+
+                    DismissNoticeButton {
+                        clicked => { Apply.dismiss(); }
+                    }
+                }
+
+                if Apply.video-pending: Text {
+                    text: "Mudanças de vídeo valem na próxima vez que o CS2 abrir.";
+                    font-size: 11px;
+                    color: Theme.text-60;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
 component SectionHeading inherits Rectangle {
     in property <string> text;
     height: 24px;
@@ -354,13 +585,17 @@ export component Sidebar inherits Rectangle {
     in property <bool> launch-settings-open;
     callback toggle-launch-settings();
 
+    property <bool> apply-notice-visible:
+        (Apply.state != ApplyState.idle && Apply.state != ApplyState.applied)
+        || Apply.video-pending;
+
     width: 232px;
     background: Theme.chrome;
 
     VerticalLayout {
         padding-top: 12px;
-        padding-bottom: 16px;
-        spacing: 20px;
+        padding-bottom: 12px;
+        spacing: root.apply-notice-visible ? 12px : 20px;
         alignment: start;
 
         // 1. Três ícones distribuídos: Início, Sorteios, Configurações.
@@ -379,6 +614,9 @@ export component Sidebar inherits Rectangle {
             settings-open: root.launch-settings-open;
             toggle-settings => { root.toggle-launch-settings(); }
         }
+
+        // 2b. Aviso do PRO Config.
+        if root.apply-notice-visible: ApplyNotice { }
 
         // 3. Funcionalidades.
         VerticalLayout {

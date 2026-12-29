@@ -25,7 +25,8 @@ import { HomeScreen } from "home_screen.slint";
 import { NewsScreen } from "news_screen.slint";
 import { RankingScreen } from "ranking_screen.slint";
 import { TeamsScreen } from "teams_screen.slint";
-import { ClipsScreen, GiveawayScreen, MatchesScreen } from "empty_screens.slint";
+import { GiveawayScreen, MatchesScreen } from "empty_screens.slint";
+import { ClipsScreen } from "clips_screen.slint";
 import { Community, CommunityState, NewsCategory, NewsPeriod, NewsItem, Article, ArticleBlock, ArticleBlockKind, RankingRegion, RankingItem, TeamSort, TeamItem } from "community_model.slint";
 export { Community, CommunityState, NewsCategory, NewsPeriod, NewsItem, Article, ArticleBlock, ArticleBlockKind, RankingRegion, RankingItem, TeamSort, TeamItem }
 
@@ -43,7 +44,8 @@ export component MainWindow inherits Window {
     property <bool> has-custom-header:
         Nav.current == Screen.news
         || Nav.current == Screen.ranking
-        || Nav.current == Screen.teams;
+        || Nav.current == Screen.teams
+        || Nav.current == Screen.clips;
 
     title: "VeloCS";
     icon: @image-url("assets/velocs-logo.svg");
