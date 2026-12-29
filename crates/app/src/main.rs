@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod fps;
 mod instance;
 mod screens;
 mod window;
@@ -61,6 +62,8 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
     backend.set_channel(build.release_channel.as_str().into());
     backend.set_data_dir(paths.user_data.to_string_lossy().as_ref().into());
     ui.global::<Nav>().on_info(screens::info);
+
+    fps::connect(&ui, runtime.handle().clone());
 
     navigate(&ui, &launch);
     ui.show()?;

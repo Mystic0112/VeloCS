@@ -1,0 +1,93 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Button, Notice, StatusCard, Tone } from "components.slint";
+
+export enum FpsView {
+    loading,
+    ready,
+    service-missing,
+    failed,
+}
+
+export struct StatusItem {
+    title: string,
+    value: string,
+    detail: string,
+    tone: Tone,
+}
+
+export global Fps {
+    in property <FpsView> view: FpsView.loading;
+    in property <bool> busy;
+    in property <string> error;
+    in property <[StatusItem]> items;
+    callback refresh();
+}
+
+export component FpsScreen inherits VerticalLayout {
+    spacing: 16px;
+
+    init => {
+        Fps.refresh();
+    }
+
+    HorizontalLayout {
+        spacing: 16px;
+
+        Text {
+            text: "Estado atual das otimizações. Esta tela só lê; nada é alterado no computador.";
+            color: Theme.low-contrast;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+
+        Button {
+            text: Fps.busy ? "Lendo…" : "Atualizar";
+            enabled: !Fps.busy;
+            clicked => {
+                Fps.refresh();
+            }
+        }
+    }
+
+    if Fps.view == FpsView.loading: Notice {
+        title: "Lendo o estado…";
+    }
+
+    if Fps.view == FpsView.service-missing: Notice {
+        title: "Serviço não encontrado";
+        detail: "O serviço csclient-service não está em execução. Sem ele não dá para ler o estado do processador, da placa de vídeo e do Windows.";
+    }
+
+    if Fps.view == FpsView.failed: Notice {
+        title: "Não foi possível falar com o serviço";
+        detail: Fps.error;
+    }
+
+    if Fps.view == FpsView.ready: scroll := ScrollView {
+        vertical-stretch: 1;
+        content-width: self.visible-width;
+
+        VerticalLayout {
+            alignment: start;
+            spacing: 12px;
+
+            for row in ceil(Fps.items.length / 2): HorizontalLayout {
+                spacing: 12px;
+
+                // Sem `if`: um elemento condicional não daria altura à linha.
+                for column in 2: StatusCard {
+                    property <int> index: row * 2 + column;
+                    property <StatusItem> item: Fps.items[self.index];
+                    visible: self.index < Fps.items.length;
+                    width: (scroll.visible-width - 12px) / 2;
+                    title: self.item.title;
+                    value: self.item.value;
+                    detail: self.item.detail;
+                    tone: self.item.tone;
+                }
+            }
+        }
+    }
+}

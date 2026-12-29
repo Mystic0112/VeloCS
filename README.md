@@ -2,7 +2,7 @@
 
 Companion e otimizador de Counter-Strike 2, nativo para Windows, em Rust + Slint.
 
-> Em desenvolvimento. Hoje há a janela, a navegação e a base do núcleo; as telas ainda são provisórias.
+> Em desenvolvimento. Hoje há a janela, a navegação, a base do núcleo e a tela FPS+, que só lê o estado; as outras telas ainda são provisórias.
 
 ## Rodar
 

@@ -9,6 +9,7 @@ pub mod helper;
 pub mod pipe;
 pub mod recorder;
 pub mod service;
+pub mod snapshot;
 
 #[cfg(test)]
 mod test_support;

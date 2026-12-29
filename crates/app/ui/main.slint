@@ -1,8 +1,10 @@
 import { Theme } from "theme.slint";
 import { Backend, Nav, Screen, ScreenInfo } from "nav.slint";
 import { Sidebar } from "sidebar.slint";
+import { Tone } from "components.slint";
+import { Fps, FpsScreen, FpsView, StatusItem } from "fps.slint";
 
-export { Backend, Nav, Screen, ScreenInfo }
+export { Backend, Fps, FpsView, Nav, Screen, ScreenInfo, StatusItem, Tone }
 
 component Line inherits HorizontalLayout {
     in property <string> label;
@@ -70,7 +72,10 @@ export component MainWindow inherits Window {
             if Nav.current == Screen.home: HomeScreen {
                 vertical-stretch: 1;
             }
-            if Nav.current != Screen.home: PendingScreen {
+            if Nav.current == Screen.fps: FpsScreen {
+                vertical-stretch: 1;
+            }
+            if Nav.current != Screen.home && Nav.current != Screen.fps: PendingScreen {
                 epic: Nav.info(Nav.current).epic;
                 vertical-stretch: 1;
             }

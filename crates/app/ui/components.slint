@@ -1,0 +1,137 @@
+import { Theme } from "theme.slint";
+
+export enum Tone {
+    neutral,
+    good,
+    warn,
+    bad,
+}
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    function activate() {
+        if (root.enabled) {
+            root.clicked();
+        }
+    }
+
+    height: 36px;
+    horizontal-stretch: 0;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.low-contrast : Theme.border;
+    background: root.enabled && touch.has-hover ? Theme.card-hover : Theme.card;
+    opacity: root.enabled ? 1 : 0.5;
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        root.activate();
+    }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.activate();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.activate();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+
+        Text {
+            text: root.text;
+            font-weight: 500;
+            color: Theme.foreground;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component Card inherits Rectangle {
+    background: Theme.card;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 6px;
+        alignment: start;
+
+        @children
+    }
+}
+
+// Título, valor em destaque e uma linha de explicação.
+export component StatusCard inherits Card {
+    in property <string> title;
+    in property <string> value;
+    in property <string> detail;
+    in property <Tone> tone;
+
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    accessible-description: root.value + ". " + root.detail;
+
+    Text {
+        text: root.title;
+        font-size: 12px;
+        color: Theme.low-contrast;
+    }
+
+    Text {
+        text: root.value;
+        font-size: 18px;
+        font-weight: 600;
+        wrap: word-wrap;
+        color: root.tone == Tone.good ? Theme.good
+            : root.tone == Tone.warn ? Theme.warn
+            : root.tone == Tone.bad ? Theme.bad
+            : Theme.foreground;
+    }
+
+    if root.detail != "": Text {
+        text: root.detail;
+        wrap: word-wrap;
+        color: Theme.low-contrast;
+    }
+}
+
+// Aviso que ocupa a tela quando não há o que mostrar.
+export component Notice inherits Card {
+    in property <string> title;
+    in property <string> detail;
+
+    Text {
+        text: root.title;
+        font-size: 18px;
+        font-weight: 600;
+        wrap: word-wrap;
+        color: Theme.foreground;
+    }
+
+    if root.detail != "": Text {
+        text: root.detail;
+        wrap: word-wrap;
+        color: Theme.low-contrast;
+    }
+}
