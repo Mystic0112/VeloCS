@@ -76,6 +76,11 @@ pub struct Crosshair {
     pub cl_crosshair_t: Option<bool>,
     pub cl_crosshair_recoil: Option<bool>,
     pub cl_crosshair_dynamic_spread_limit: Option<f32>,
+    pub cl_crosshair_dynamic_splitdist: Option<f32>,
+    pub cl_crosshair_dynamic_splitalpha_innermod: Option<f32>,
+    pub cl_crosshair_dynamic_splitalpha_outermod: Option<f32>,
+    pub cl_ironsight_dot_scale: Option<f32>,
+    pub cl_ironsight_usecrosshaircolor: Option<bool>,
     #[serde(default)]
     pub cl_crosshair_dynamic_maxdist_splitratio: Option<f32>,
     #[serde(default)]
@@ -281,6 +286,15 @@ pub(crate) fn read_crosshair<'a>(get: impl Fn(&str) -> Option<&'a str>) -> Cross
         cl_crosshair_t: flag(get("cl_crosshair_t")),
         cl_crosshair_recoil: flag(get("cl_crosshair_recoil")),
         cl_crosshair_dynamic_spread_limit: number(get("cl_crosshair_dynamic_spread_limit")),
+        cl_crosshair_dynamic_splitdist: number(get("cl_crosshair_dynamic_splitdist")),
+        cl_crosshair_dynamic_splitalpha_innermod: number(get(
+            "cl_crosshair_dynamic_splitalpha_innermod",
+        )),
+        cl_crosshair_dynamic_splitalpha_outermod: number(get(
+            "cl_crosshair_dynamic_splitalpha_outermod",
+        )),
+        cl_ironsight_dot_scale: number(get("cl_ironsight_dot_scale")),
+        cl_ironsight_usecrosshaircolor: flag(get("cl_ironsight_usecrosshaircolor")),
         cl_crosshair_dynamic_maxdist_splitratio: number(get(
             "cl_crosshair_dynamic_maxdist_splitratio",
         )),

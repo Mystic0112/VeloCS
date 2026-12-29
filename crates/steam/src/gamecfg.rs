@@ -200,6 +200,11 @@ pub fn generate(settings: &Settings, unbound: &[String], reload: Option<&str>) -
         cl_crosshair_recoil,
         cl_crosshair_dynamic_spread_limit,
         cl_crosshair_dynamic_maxdist_splitratio,
+        cl_crosshair_dynamic_splitdist,
+        cl_crosshair_dynamic_splitalpha_innermod,
+        cl_crosshair_dynamic_splitalpha_outermod,
+        cl_ironsight_dot_scale,
+        cl_ironsight_usecrosshaircolor,
         cl_crosshair_sniper_width
     );
     values!(
