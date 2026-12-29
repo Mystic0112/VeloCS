@@ -1,3 +1,4 @@
+use csclient_steam::gamecfg;
 use csclient_steam::settings::{Binds, Crosshair, Hud, Mouse, Radar, Settings, Video, Viewmodel};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -21,6 +22,15 @@ pub struct Profile {
     pub radar: Option<Category<Radar>>,
     pub atalhos: Option<Category<Binds>>,
     pub geral: Option<Category<Mouse>>,
+    #[serde(
+        default,
+        rename = "unboundKeys",
+        alias = "teclas_livres",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub teclas_livres: Vec<String>,
+    #[serde(default)]
+    pub geral_usa_local: bool,
 }
 
 fn imported<T: Default + PartialEq + Clone>(name: &str, values: &T) -> Option<Category<T>> {
@@ -30,7 +40,7 @@ fn imported<T: Default + PartialEq + Clone>(name: &str, values: &T) -> Option<Ca
     })
 }
 
-fn edit<T: Default>(category: &mut Option<Category<T>>) -> &mut T {
+pub(super) fn edit<T: Default>(category: &mut Option<Category<T>>) -> &mut T {
     let item = category.get_or_insert_with(|| Category {
         origem: String::new(),
         valores: T::default(),
@@ -85,7 +95,7 @@ impl Profile {
             video: imported(name, &s.video),
             hud: imported(name, &s.hud),
             radar: imported(name, &s.radar),
-            atalhos: imported(name, &s.binds),
+            atalhos: imported(name, &gamecfg::editable_binds(&s.binds)),
             geral: imported(name, &s.mouse),
             ..Self::default()
         }
@@ -116,8 +126,33 @@ impl Profile {
             2 if source.video.is_some() => self.video.clone_from(&source.video),
             3 if source.hud.is_some() => self.hud.clone_from(&source.hud),
             4 if source.radar.is_some() => self.radar.clone_from(&source.radar),
-            5 if source.atalhos.is_some() => self.atalhos.clone_from(&source.atalhos),
-            6 if source.geral.is_some() => self.geral.clone_from(&source.geral),
+            5 if source.atalhos.is_some() => {
+                self.atalhos.clone_from(&source.atalhos);
+                self.teclas_livres.clone_from(&source.teclas_livres);
+            }
+            6 if source.geral.is_some() => {
+                self.geral.clone_from(&source.geral);
+                self.geral_usa_local = false;
+            }
+            _ => {}
+        }
+    }
+
+    pub fn clear(&mut self, section: i32) {
+        match section {
+            0 => self.mira = None,
+            1 => self.viewmodel = None,
+            2 => self.video = None,
+            3 => self.hud = None,
+            4 => self.radar = None,
+            5 => {
+                self.atalhos = None;
+                self.teclas_livres.clear();
+            }
+            6 => {
+                self.geral = None;
+                self.geral_usa_local = false;
+            }
             _ => {}
         }
     }
@@ -188,6 +223,44 @@ impl Profile {
     }
 }
 
+impl From<&Profile> for Settings {
+    fn from(profile: &Profile) -> Self {
+        Self {
+            crosshair: profile.aim(),
+            viewmodel: profile
+                .viewmodel
+                .as_ref()
+                .map(|c| c.valores.clone())
+                .unwrap_or_default(),
+            video: profile
+                .video
+                .as_ref()
+                .map(|c| c.valores.clone())
+                .unwrap_or_default(),
+            hud: profile
+                .hud
+                .as_ref()
+                .map(|c| c.valores.clone())
+                .unwrap_or_default(),
+            radar: profile
+                .radar
+                .as_ref()
+                .map(|c| c.valores.clone())
+                .unwrap_or_default(),
+            binds: profile
+                .atalhos
+                .as_ref()
+                .map(|c| c.valores.clone())
+                .unwrap_or_default(),
+            mouse: profile
+                .geral
+                .as_ref()
+                .map(|c| c.valores.clone())
+                .unwrap_or_default(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profiles {
     version: u32,
@@ -223,7 +296,13 @@ impl Profiles {
             }
         }
     }
+    pub fn can_create(&self) -> bool {
+        self.perfis.len() < 5 && self.perfis.iter().all(|p| p.id != u64::MAX)
+    }
     pub fn create(&mut self) {
+        if !self.can_create() {
+            return;
+        }
         if let Some(id) = self
             .perfis
             .iter()
@@ -243,10 +322,11 @@ impl Profiles {
         }
     }
     pub fn rename(&mut self, name: &str) {
-        if !name.trim().is_empty()
+        let name = name.trim();
+        if (1..=32).contains(&name.chars().count())
             && let Some(p) = self.current()
         {
-            p.nome = name.trim().into();
+            p.nome = name.into();
         }
     }
 }

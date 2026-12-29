@@ -69,6 +69,34 @@ fn editor_saves_before_switch_and_on_exit() {
             }
         }
     }
+    assert!(pro.get_can_create());
+    pro.invoke_select_category(3);
+    pro.invoke_copy_category(3);
+    let hud = pro.get_controls();
+    let color = hud.iter().position(|row| row.id == "cl_hud_color").unwrap();
+    assert_eq!(hud.row_data(color).unwrap().value, 3.);
+    pro.invoke_set_control("cl_hud_color".into(), 50.);
+    assert_eq!(hud.row_data(color).unwrap().value, 11.);
+    pro.invoke_unset("cl_hud_color".into());
+    assert!(!hud.row_data(color).unwrap().set);
+    assert!(!hud.row_data(color).unwrap().enabled);
+    assert_eq!(pro.invoke_key_name(" ".into()), "space");
+    assert_eq!(
+        pro.invoke_key_name(char::from(slint::platform::Key::Escape).to_string().into()),
+        ""
+    );
+    pro.invoke_bind("+jump".into(), "f1".into());
+    assert_eq!(
+        pro.get_binds()
+            .iter()
+            .find(|row| row.action == "+jump")
+            .unwrap()
+            .key,
+        "f1"
+    );
+    assert!(pro.invoke_import_crosshair("cl_crosshairgap 2; cl_crosshairdot 1".into()));
+    assert_eq!(pro.get_crosshair_code(), "");
+    assert!(!pro.invoke_import_crosshair("bind f1 kill".into()));
     pro.invoke_select_category(0);
     pro.invoke_copy_category(0);
     pro.invoke_edit(5, 123.);
@@ -91,4 +119,133 @@ fn editor_saves_before_switch_and_on_exit() {
         Some(1.5)
     );
     ui.hide().unwrap();
+}
+
+#[test]
+fn shortcut_swaps_scroll_and_records_only_released_keys() {
+    use csclient_steam::{gamecfg, settings::Settings};
+
+    let mut p = Profile::default();
+    binds::change(&mut p, "slot7", Some("f"));
+    binds::change(&mut p, "+jump", Some("space"));
+    binds::change(&mut p, "slot7", Some("space"));
+    assert_eq!(Settings::from(&p).binds["f"], "+jump");
+    assert_eq!(Settings::from(&p).binds["space"], "slot7");
+    assert!(p.teclas_livres.is_empty());
+
+    binds::change(&mut p, "+jump", Some("scroll"));
+    assert_eq!(p.teclas_livres, ["f"]);
+    assert_eq!(
+        binds::rows(&p)
+            .find(|row| row.action == "+jump")
+            .unwrap()
+            .key,
+        "scroll"
+    );
+    binds::change(&mut p, "+jump", Some("mwheelup"));
+    assert_eq!(p.teclas_livres, ["f", "mwheeldown"]);
+    binds::change(&mut p, "slot8", Some("f"));
+    binds::change(&mut p, "slot8", Some("mouse1"));
+    binds::change(&mut p, "slot8", Some("F13"));
+    assert_eq!(Settings::from(&p).binds["f"], "slot8");
+    assert_eq!(p.teclas_livres, ["mwheeldown"]);
+    binds::change(&mut p, "slot8", None);
+    let cfg = gamecfg::generate(&Settings::from(&p), &p.teclas_livres, None);
+    assert!(cfg.contains("unbind \"f\"") && cfg.contains("unbind \"mwheeldown\""));
+    assert!(cfg.contains("bind \"mwheelup\" \"+jump\""));
+}
+
+#[test]
+fn video_edits_compound_fields_and_derives_ratio_from_resolution() {
+    use csclient_steam::{gamecfg, settings::Settings};
+
+    let mut settings = Settings::default();
+    settings.video.defaultres = Some(1920);
+    settings.video.defaultresheight = Some(1080);
+    settings.video.fullscreen = Some(true);
+    settings.video.r_fullscreen_gamma = Some(2.2);
+    settings.video.msaa_samples = Some(4);
+    let mut p = Profile::from_player("Teste", &settings);
+    let local = Profile::default();
+    let editor = controls::Editor {
+        section: 2,
+        local: &local,
+        modes: &[],
+        ratio: 0,
+    };
+    assert_eq!(editor.row(&p, "r_fullscreen_gamma").unwrap().value, 93.);
+    assert_eq!(editor.row(&p, controls::RESOLUTION).unwrap().value, -1.);
+    editor.change(&mut p, controls::DISPLAY, Some(2.));
+    let res = editor.row(&p, controls::RESOLUTION).unwrap();
+    assert_eq!(res.options.row_data(0).unwrap(), "2560x2048");
+    editor.change(&mut p, controls::RESOLUTION, Some(0.));
+    editor.change(&mut p, "setting.msaa_samples", Some(1.));
+    editor.change(&mut p, "r_fullscreen_gamma", Some(200.));
+    let s = Settings::from(&p);
+    assert_eq!(s.video.r_fullscreen_gamma, Some(1.));
+    let video = gamecfg::video_keys(&s.video);
+    assert_eq!(video["setting.fullscreen"], "0");
+    assert_eq!(video["setting.nowindowborder"], "1");
+    assert_eq!(video["setting.aspectratiomode"], "3");
+    assert_eq!(video["setting.msaa_samples"], "0");
+    assert_eq!(video["setting.r_csgo_cmaa_enable"], "1");
+    assert!(!editor.row(&p, "setting.mat_vsync").unwrap().enabled);
+}
+
+#[test]
+fn general_uses_local_values_and_exports_only_profile_edits() {
+    use csclient_steam::{gamecfg, settings::Settings};
+
+    let mut settings = Settings::default();
+    settings.mouse.sensitivity = Some(1.2);
+    settings.mouse.volume = Some(0.25);
+    settings.mouse.snd_voipvolume = Some(1.5);
+    settings.mouse.voice_modenable = Some(false);
+    settings.mouse.snd_mute_losefocus = Some(false);
+    settings.mouse.launch_options = Some("-novid".into());
+    let local = Profile::from_player("Local", &settings);
+    let mut p = Profile::default();
+    let editor = controls::Editor {
+        section: 6,
+        local: &local,
+        modes: &[],
+        ratio: 1,
+    };
+    assert_eq!(editor.row(&p, "snd_voipvolume").unwrap().value, 150.);
+    assert_eq!(editor.row(&p, "snd_mute_losefocus").unwrap().value, 1.);
+    assert!(!editor.row(&p, "snd_voipvolume").unwrap().set);
+    assert!(!editor.row(&p, "zoom_sensitivity_ratio").unwrap().enabled);
+    editor.change(&mut p, "sensitivity", Some(3000.));
+    editor.change(&mut p, "snd_voipvolume", Some(250.));
+    editor.change(&mut p, "voice_modenable", Some(2.));
+    editor.change(&mut p, "snd_mute_losefocus", Some(0.));
+    editor.change_text(&mut p, "-novid -w 1280");
+    let s = Settings::from(&p);
+    assert_eq!(s.mouse.sensitivity, Some(1000.));
+    assert_eq!(s.mouse.snd_voipvolume, Some(2.));
+    assert_eq!(s.mouse.volume, None);
+    assert_eq!(s.mouse.voice_modenable, Some(true));
+    assert_eq!(s.mouse.voice_vox, Some(true));
+    assert_eq!(s.mouse.snd_mute_losefocus, Some(true));
+    assert_eq!(gamecfg::launch_args(&s), ["-novid", "-w", "1280"]);
+    editor.change(&mut p, "sensitivity", None);
+    assert_eq!(editor.row(&p, "sensitivity").unwrap().value, 1.2);
+    assert!(!editor.row(&p, "sensitivity").unwrap().set);
+}
+
+#[test]
+fn profile_limit_and_names_are_enforced_for_new_edits() {
+    let mut profiles = Profiles::default();
+    for _ in 0..7 {
+        profiles.create();
+    }
+    assert_eq!(profiles.perfis.len(), 5);
+    assert!(!profiles.can_create());
+    let name = "á".repeat(32);
+    profiles.rename(&name);
+    profiles.rename(&"á".repeat(33));
+    profiles.rename("   ");
+    assert_eq!(profiles.current().unwrap().nome, name);
+    profiles.remove();
+    assert!(profiles.can_create());
 }

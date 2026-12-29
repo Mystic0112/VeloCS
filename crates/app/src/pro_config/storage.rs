@@ -139,6 +139,41 @@ mod tests {
     }
 
     #[test]
+    fn opens_previous_video_general_and_binds_shape() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("pro-config.json"),
+            r#"{
+                "version": 1,
+                "perfis": [{
+                    "id": 1, "nome": "Verde", "cor": [0, 255, 0], "ativo": true,
+                    "video": {"origem": "Importado", "valores": {"defaultres": 1920}},
+                    "geral": {"origem": "Importado", "valores": {"sensitivity": 1.5}},
+                    "atalhos": {"origem": "Importado", "valores": {"SPACE": "+jump"}}
+                }]
+            }"#,
+        )
+        .unwrap();
+        let mut store = Store::open(dir.path()).unwrap();
+        store.update(|profiles| {
+            let p = profiles.current().unwrap();
+            let settings = csclient_steam::settings::Settings::from(&*p);
+            assert_eq!(settings.video.defaultres, Some(1920));
+            assert_eq!(settings.mouse.sensitivity, Some(1.5));
+            assert_eq!(settings.mouse.volume, None);
+            super::super::binds::change(p, "+jump", Some("f"));
+        });
+        store.flush().unwrap();
+        let reopened = Store::open(dir.path()).unwrap();
+        assert_eq!(reopened.data().perfis[0].teclas_livres, ["space"]);
+        assert!(
+            fs::read_to_string(&store.path)
+                .unwrap()
+                .contains("unboundKeys")
+        );
+    }
+
+    #[test]
     fn never_replaces_corrupt_data() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::open(dir.path()).unwrap();

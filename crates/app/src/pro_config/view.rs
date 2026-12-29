@@ -42,20 +42,26 @@ pub fn parts(p: &Profile, height: f32) -> ModelRc<AimPart> {
     }))
 }
 
-fn values<T: Clone + Default>(category: &Option<Category<T>>) -> T {
+fn category_values<T: Clone + Default>(category: &Option<Category<T>>) -> T {
     category
         .as_ref()
         .map(|c| c.valores.clone())
         .unwrap_or_default()
 }
 
+#[cfg(test)]
 pub fn controls(p: &Profile) -> ModelRc<f32> {
-    let v = values(&p.viewmodel);
+    model(values(p))
+}
+
+pub fn values(p: &Profile) -> Vec<f32> {
+    let v = category_values(&p.viewmodel);
     let aim = p.aim();
     let offsets = viewmodel_values(&v);
     let [fov, x, y, z] = offsets;
-    model(
-        geometry::controls(&aim).into_iter().chain([
+    geometry::controls(&aim)
+        .into_iter()
+        .chain([
             viewmodel_preset(offsets).0.into(),
             fov,
             y,
@@ -68,8 +74,8 @@ pub fn controls(p: &Profile) -> ModelRc<f32> {
                 .unwrap_or(1.)
                 .round()
                 .clamp(1., 20.),
-        ]),
-    )
+        ])
+        .collect()
 }
 
 fn row(label: &str, value: Option<impl ToString>) -> ValueRow {
@@ -90,7 +96,7 @@ fn flag(label: &str, value: Option<bool>) -> ValueRow {
 pub fn rows(p: &Profile, index: i32) -> ModelRc<ValueRow> {
     model(match index {
         2 => {
-            let v = values(&p.video);
+            let v = category_values(&p.video);
             vec![
                 row("Largura (px)", v.defaultres),
                 row("Altura (px)", v.defaultresheight),
@@ -114,7 +120,7 @@ pub fn rows(p: &Profile, index: i32) -> ModelRc<ValueRow> {
             ]
         }
         3 => {
-            let v = values(&p.hud);
+            let v = category_values(&p.hud);
             vec![
                 row("Cor do HUD", v.cl_hud_color),
                 row("Escala do HUD", v.hud_scaling),
@@ -128,7 +134,7 @@ pub fn rows(p: &Profile, index: i32) -> ModelRc<ValueRow> {
             ]
         }
         4 => {
-            let v = values(&p.radar);
+            let v = category_values(&p.radar);
             vec![
                 flag("Sempre centralizado", v.cl_radar_always_centered),
                 flag("Girar radar", v.cl_radar_rotate),
@@ -145,7 +151,7 @@ pub fn rows(p: &Profile, index: i32) -> ModelRc<ValueRow> {
             _ => vec![row("Atalhos", None::<&str>)],
         },
         6 => {
-            let v = values(&p.geral);
+            let v = category_values(&p.geral);
             vec![
                 row("Sensibilidade", v.sensitivity),
                 row("Sensibilidade no zoom", v.zoom_sensitivity_ratio),
