@@ -1,0 +1,157 @@
+import { Theme } from "theme.slint";
+import { Button } from "components.slint";
+import { Pro } from "pro_config_model.slint";
+
+component Landscape inherits Rectangle {
+    background: @linear-gradient(180deg, #536a86 0%, #d1c3a8 55%, #69605a 55%, #363639 100%);
+
+    Rectangle {
+        x: parent.width * 0.68;
+        y: parent.height * 0.13;
+        width: parent.height * 0.18;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: #ffe3ba96;
+    }
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 1000;
+        viewbox-height: 560;
+        commands: "M0 180 L220 180 L220 244 L310 244 L310 206 L392 206 L392 262 L620 262 L620 200 L720 200 L720 248 L1000 248 L1000 310 L0 310 Z";
+        fill: #858486;
+    }
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 1000;
+        viewbox-height: 560;
+        commands: "M0 15 L330 176 L330 358 L0 508 Z M1000 90 L753 187 L753 367 L1000 485 Z";
+        fill: #424755;
+    }
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 1000;
+        viewbox-height: 560;
+        commands: "M0 35 L330 185 L330 192 L0 51 Z M1000 110 L753 194 L753 202 L1000 127 Z M0 510 L438 310 L424 310 L0 495 Z M1000 498 L615 310 L627 310 L1000 481 Z";
+        fill: #d3b48a;
+    }
+}
+
+component WeaponLayer inherits Path {
+    width: 100%;
+    height: 100%;
+    viewbox-width: 500;
+    viewbox-height: 320;
+}
+
+component ViewmodelPreview inherits Rectangle {
+    property <float> depth: clamp(Pro.values[19], -2, 2);
+    property <float> scale: 1 - (clamp(Pro.values[18], 54, 68) - 60) * 0.018 - root.depth * 0.045;
+    Rectangle {
+        width: root.height * 0.91 * root.scale;
+        height: self.width * 0.64;
+        property <length> shift: root.height * (0.045 + clamp(Pro.values[20], -2.5, 2.5) * 0.049);
+        x: root.width / 2 + (Pro.values[22] == 0 ? self.shift : -self.width - self.shift);
+        y: root.height * (0.58 - clamp(Pro.values[21], -2, 2) * 0.046 - root.depth * 0.028);
+        transform-scale-x: Pro.values[22] == 0 ? 1 : -1;
+        WeaponLayer {
+            commands: "M124 95 L166 130 L123 320 L0 320 L92 157 Z";
+            fill: #293041;
+        }
+        WeaponLayer {
+            commands: "M94 148 L130 102 L161 140 L149 183 L87 166 Z";
+            fill: #111820;
+        }
+        WeaponLayer {
+            commands: "M0 14 L14 2 L35 14 L37 29 L86 54 L87 24 L99 22 L108 59 L185 88 L208 72 L240 78 L253 113 L365 173 L417 254 L500 293 L500 320 L220 320 L208 219 L141 159 L65 91 L61 69 L12 39 Z";
+            fill: #151921;
+        }
+        WeaponLayer {
+            commands: "M14 2 L34 14 L36 28 L14 18 L0 27 L0 14 Z M74 63 L99 49 L203 91 L174 114 Z M188 118 L233 93 L366 173 L299 194 Z M233 211 L301 234 L352 320 L260 320 Z";
+            fill: #545d6c;
+        }
+        WeaponLayer {
+            commands: "M83 79 L175 125 L175 161 L83 100 Z M194 131 L296 207 L289 238 L194 172 Z M307 203 L367 188 L425 288 L368 320 Z";
+            fill: #2b3442;
+        }
+        WeaponLayer {
+            commands: "M86 81 L93 85 L93 101 L86 97 Z M102 89 L109 93 L109 112 L102 107 Z M119 98 L127 102 L127 123 L119 118 Z M215 156 L274 199 L274 209 L215 166 Z";
+            fill: #d3b48a;
+        }
+    }
+}
+
+component Reticle inherits Rectangle {
+    in property <bool> enlarged;
+    property <length> unit: self.height / 1080 * (root.enlarged ? 8 : 1);
+
+    for part in Pro.parts: Rectangle {
+        // Arredonda a partir do centro para o traço fino não sumir.
+        x: root.width / 2 + (part.left + part.w / 2) * root.unit - self.width / 2;
+        y: root.height / 2 + (part.top + part.h / 2) * root.unit - self.height / 2;
+        width: max(1px, part.w * root.unit);
+        height: max(1px, part.h * root.unit);
+        border-radius: part.round ? self.width / 2 : 0px;
+        border-width: part.stroke > 0 ? max(1px, part.stroke * root.unit) : 0px;
+        border-color: part.tint;
+        background: part.stroke > 0 ? transparent : part.tint;
+    }
+}
+
+export component Preview inherits Rectangle {
+    property <bool> enlarged;
+    property <bool> wide: true;
+    property <float> aspect: root.wide ? 16 / 9 : 4 / 3;
+    background: Theme.card;
+    border-radius: Theme.radius;
+    border-color: Theme.border;
+    border-width: 1px;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                text: "Prévia";
+                color: Theme.foreground;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            if Pro.category == 0: Button {
+                width: 46px;
+                text: "8×";
+                accessible-label: "Ampliar mira oito vezes";
+                accessible-checkable: true;
+                accessible-checked: root.enlarged;
+                border-color: root.enlarged ? Theme.good : Theme.border;
+                clicked => { root.enlarged = !root.enlarged; }
+            }
+            for label[i] in ["16:9", "4:3"]: Button {
+                text: label;
+                accessible-label: "Proporção " + label;
+                accessible-checkable: true;
+                accessible-checked: root.wide == (i == 0);
+                border-color: self.accessible-checked ? Theme.good : Theme.border;
+                clicked => { root.wide = i == 0; }
+            }
+        }
+        Rectangle {
+            background: Theme.background;
+            vertical-stretch: 1;
+            border-radius: 6px;
+            Landscape {
+                clip: true;
+                width: max(0px, min(parent.width, parent.height * root.aspect));
+                height: self.width / root.aspect;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                if Pro.category == 1: ViewmodelPreview { }
+                Reticle { enlarged: root.enlarged && Pro.category == 0; }
+            }
+        }
+    }
+}

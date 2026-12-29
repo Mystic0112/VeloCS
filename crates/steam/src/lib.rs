@@ -6,4 +6,5 @@ mod fsio;
 pub mod launch;
 pub mod locate;
 pub mod range;
+pub mod settings;
 pub mod vdf;

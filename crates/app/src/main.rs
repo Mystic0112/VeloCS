@@ -3,6 +3,7 @@
 mod benchmark;
 mod fps;
 mod instance;
+mod pro_config;
 mod screens;
 mod window;
 
@@ -65,6 +66,7 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
     ui.global::<Nav>().on_info(screens::info);
 
     benchmark::connect(&ui);
+    let profiles = pro_config::connect(&ui, paths);
     fps::connect(&ui, runtime.handle().clone());
 
     navigate(&ui, &launch);
@@ -86,7 +88,9 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
         }
     }));
 
-    slint::run_event_loop()?;
+    let result = slint::run_event_loop();
+    profiles.flush()?;
+    result?;
     info!("encerrado");
     Ok(())
 }

@@ -905,9 +905,12 @@ dependencies = [
  "csclient-native",
  "csclient-steam",
  "raw-window-handle",
+ "serde",
  "serde_json",
  "slint",
  "slint-build",
+ "tempfile",
+ "thiserror 2.0.27",
  "tokio",
  "tracing",
  "windows",
@@ -947,6 +950,7 @@ dependencies = [
 name = "csclient-steam"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "tempfile",
  "thiserror 2.0.27",
  "tracing",

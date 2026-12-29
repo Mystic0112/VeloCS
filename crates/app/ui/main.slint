@@ -4,8 +4,10 @@ import { Sidebar } from "sidebar.slint";
 import { Tone } from "components.slint";
 import { Benchmark } from "benchmark.slint";
 import { Fps, FpsScreen, FpsView, StatusItem } from "fps.slint";
+import { Pro, ProfileItem, ValueRow, AimPart } from "pro_config_model.slint";
+import { ProConfigScreen } from "pro_config.slint";
 
-export { Backend, Benchmark, Fps, FpsView, Nav, Screen, ScreenInfo, StatusItem, Tone }
+export { Backend, Benchmark, Fps, FpsView, Nav, Screen, ScreenInfo, StatusItem, Tone, Pro, ProfileItem, ValueRow, AimPart }
 
 component Line inherits HorizontalLayout {
     in property <string> label;
@@ -76,10 +78,14 @@ export component MainWindow inherits Window {
             if Nav.current == Screen.fps: FpsScreen {
                 vertical-stretch: 1;
             }
-            if Nav.current != Screen.home && Nav.current != Screen.fps: PendingScreen {
+            if Nav.current == Screen.pro-config: ProConfigScreen {
+                vertical-stretch: 1;
+            }
+            if Nav.current != Screen.home && Nav.current != Screen.fps && Nav.current != Screen.pro-config: PendingScreen {
                 epic: Nav.info(Nav.current).epic;
                 vertical-stretch: 1;
             }
         }
     }
+
 }

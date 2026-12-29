@@ -1,0 +1,157 @@
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+use tempfile::NamedTempFile;
+
+use super::domain::Profiles;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("Falha ao acessar pro-config.json: {0}")]
+    Io(#[from] io::Error),
+    #[error("pro-config.json inválido: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("Perfis inválidos ou versão incompatível em pro-config.json.")]
+    Invalid,
+    #[error("pro-config.json foi alterado fora do app. Gravação bloqueada.")]
+    Changed,
+}
+
+pub struct Store {
+    path: PathBuf,
+    previous: Option<Vec<u8>>,
+    data: Profiles,
+    pending: bool,
+}
+
+fn read(path: &Path) -> Result<Option<Vec<u8>>, Error> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+impl Store {
+    pub fn open(dir: &Path) -> Result<Self, Error> {
+        let path = dir.join("pro-config.json");
+        let previous = read(&path)?;
+        let data: Profiles = previous
+            .as_deref()
+            .map(serde_json::from_slice)
+            .transpose()?
+            .unwrap_or_default();
+        if !data.valid() {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            path,
+            previous,
+            data,
+            pending: false,
+        })
+    }
+
+    pub fn data(&self) -> &Profiles {
+        &self.data
+    }
+
+    pub fn update(&mut self, change: impl FnOnce(&mut Profiles)) {
+        change(&mut self.data);
+        self.pending = true;
+    }
+
+    pub fn flush(&mut self) -> Result<(), Error> {
+        if !self.pending {
+            return Ok(());
+        }
+        if !self.data.valid() {
+            return Err(Error::Invalid);
+        }
+        let bytes = serde_json::to_vec_pretty(&self.data)?;
+        let mut tmp = NamedTempFile::new_in(self.path.parent().ok_or(Error::Invalid)?)?;
+        tmp.write_all(&bytes)?;
+        tmp.as_file().sync_all()?;
+        if read(&self.path)? != self.previous {
+            return Err(Error::Changed);
+        }
+        tmp.persist(&self.path).map_err(|e| e.error)?;
+        self.previous = Some(bytes);
+        self.pending = false;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pending_changes_survive_switch_and_close() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path()).unwrap();
+        store.update(|p| p.rename("Azul"));
+        store.flush().unwrap();
+        store.update(|p| p.current().unwrap().change(7, 200.));
+        store.update(Profiles::create);
+        store.flush().unwrap();
+        store.update(|p| p.current().unwrap().change(18, 65.));
+        store.flush().unwrap();
+        let saved = Store::open(dir.path()).unwrap();
+        assert_eq!(saved.data, store.data);
+        assert_eq!(saved.data.perfis[0].aim().cl_crosshaircolor_b, Some(200));
+        assert_eq!(saved.data.perfis[0].nome, "Azul");
+        assert!(saved.data.perfis[1].ativo);
+    }
+
+    #[test]
+    fn opens_old_profile_without_quad_or_sniper_width() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("pro-config.json"),
+            r#"{
+                "version": 1,
+                "perfis": [{
+                    "id": 1, "nome": "Verde", "cor": [0, 255, 0], "ativo": true,
+                    "mira": {"origem": "Importado", "valores": {"cl_crosshairstyle": 9}}
+                }]
+            }"#,
+        )
+        .unwrap();
+        let mut saved = Store::open(dir.path()).unwrap();
+        let aim = saved.data().perfis[0].aim();
+        assert_eq!(aim.cl_crosshairstyle, Some(9));
+        assert_eq!(aim.cl_crosshair_dynamic_maxdist_splitratio, None);
+        assert_eq!(aim.cl_crosshair_sniper_width, None);
+
+        saved.update(|profiles| {
+            let p = profiles.current().unwrap();
+            p.change(23, 0.62);
+            p.change(24, 3.);
+        });
+        saved.flush().unwrap();
+        let reopened = Store::open(dir.path()).unwrap();
+        let aim = reopened.data().perfis[0].aim();
+        assert_eq!(aim.cl_crosshair_dynamic_maxdist_splitratio, Some(0.62));
+        assert_eq!(aim.cl_crosshair_sniper_width, Some(3.));
+    }
+
+    #[test]
+    fn never_replaces_corrupt_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path()).unwrap();
+        store.update(Profiles::create);
+        for bad in [
+            "{",
+            r#"{"version":1,"perfis":[]}"#,
+            r#"{"version":2,"perfis":[]}"#,
+        ] {
+            fs::write(&store.path, bad).unwrap();
+            assert!(Store::open(dir.path()).is_err());
+            assert!(matches!(store.flush(), Err(Error::Changed)));
+            assert_eq!(fs::read_to_string(&store.path).unwrap(), bad);
+        }
+    }
+}

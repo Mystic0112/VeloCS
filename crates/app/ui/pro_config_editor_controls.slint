@@ -1,0 +1,157 @@
+import { Slider, ComboBox, CheckBox } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Pro } from "pro_config_model.slint";
+
+component SmallButton inherits Rectangle {
+    in property <string> label;
+    in property <string> symbol;
+    in property <color> tint: Theme.card-hover;
+    in property <bool> enabled: true;
+    in property <bool> selected;
+    callback clicked();
+
+    width: 28px;
+    height: 28px;
+    background: root.tint;
+    border-radius: 6px;
+    border-width: focus.has-focus || root.selected ? 2px : 1px;
+    border-color: focus.has-focus || root.selected ? Theme.foreground
+        : touch.has-hover ? Theme.low-contrast : Theme.border;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    Text {
+        text: root.symbol;
+        font-size: 16px;
+        color: Theme.foreground;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component NumberField inherits VerticalLayout {
+    in property <string> label;
+    in property <int> field;
+    in property <float> minimum;
+    in property <float> maximum: 255;
+    in property <float> step: 1;
+    in property <bool> enabled: true;
+    property <float> number: Pro.values[root.field];
+
+    function set-number(n: float) {
+        let next = clamp(round(n / root.step) * root.step, root.minimum, root.maximum);
+        if (next != root.number) { Pro.edit(root.field, next); }
+    }
+
+    changed number => { slider.value = root.number; }
+    spacing: 2px;
+    HorizontalLayout {
+        Text {
+            text: root.label;
+            color: root.enabled ? Theme.foreground : Theme.low-contrast;
+            font-size: 13px;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: round(root.number * 100) / 100;
+            color: Theme.low-contrast;
+            font-family: "Consolas";
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        SmallButton {
+            label: "Diminuir " + root.label;
+            symbol: "−";
+            enabled: root.enabled && root.number > root.minimum;
+            clicked => { root.set-number(root.number - root.step); }
+        }
+        slider := Slider {
+            accessible-label: root.label;
+            minimum: root.minimum;
+            maximum: root.maximum;
+            step: root.step;
+            value: root.number;
+            enabled: root.enabled;
+            horizontal-stretch: 1;
+            changed(n) => { root.set-number(n); }
+        }
+        SmallButton {
+            label: "Aumentar " + root.label;
+            symbol: "+";
+            enabled: root.enabled && root.number < root.maximum;
+            clicked => { root.set-number(root.number + root.step); }
+        }
+    }
+}
+
+export component Choice inherits VerticalLayout {
+    in property <string> label;
+    in property <int> field;
+    in property <[string]> options;
+    property <int> index: Pro.values[root.field];
+    changed index => { choices.current-index = root.index; }
+    spacing: 5px;
+
+    Text { text: root.label; color: Theme.low-contrast; font-size: 13px; }
+    choices := ComboBox {
+        accessible-label: root.label;
+        model: root.options;
+        current-index: root.index;
+        selected(_) => {
+            if (self.current-index != root.index) { Pro.edit(root.field, self.current-index); }
+        }
+    }
+}
+
+export component Toggle inherits CheckBox {
+    in property <int> field;
+    property <bool> selected: Pro.values[root.field] != 0;
+    changed selected => { root.checked = root.selected; }
+    checked: root.selected;
+    toggled => {
+        if (self.checked != root.selected) { Pro.edit(root.field, self.checked ? 1 : 0); }
+    }
+}
+
+export component Palette inherits HorizontalLayout {
+    spacing: 8px;
+    alignment: start;
+    for item in [
+        { name: "Amarelo", r: 255, g: 255, b: 0 },
+        { name: "Vermelho", r: 255, g: 0, b: 0 },
+        { name: "Rosa", r: 255, g: 64, b: 160 },
+        { name: "Azul", r: 0, g: 100, b: 255 },
+        { name: "Ciano", r: 0, g: 255, b: 255 },
+        { name: "Verde", r: 0, g: 255, b: 0 },
+    ]: SmallButton {
+        label: item.name;
+        tint: rgb(item.r, item.g, item.b);
+        selected: Pro.values[5] == item.r && Pro.values[6] == item.g && Pro.values[7] == item.b;
+        clicked => {
+            Pro.edit(5, item.r);
+            Pro.edit(6, item.g);
+            Pro.edit(7, item.b);
+        }
+    }
+}
