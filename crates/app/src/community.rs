@@ -2,6 +2,7 @@ use std::{
     cell::{Cell, RefCell},
     rc::Rc,
     sync::Arc,
+    time::Duration,
 };
 
 use chrono::Local;
@@ -9,7 +10,7 @@ use csclient_community::{self as data, News, Ranking, Source};
 use csclient_core::paths::AppPaths;
 use csclient_store::STORE_FILE;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use tokio::runtime::Handle;
 use windows::{
     Win32::{
@@ -35,6 +36,36 @@ struct Controller {
     teams: RefCell<Option<Ranking>>,
     article_id: RefCell<Option<SharedString>>,
     ranking_request: Revision,
+    screen_load_timer: Timer,
+}
+
+const SCREEN_LOAD_INTERVAL: Duration = Duration::from_millis(250);
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct ScreenLoads {
+    news: bool,
+    ranking: bool,
+    teams: bool,
+}
+
+// None leaves the current screen pending until the next timer tick.
+fn screen_loads(
+    screen: Screen,
+    window_visible: bool,
+    login_presented: bool,
+    [news, ranking, teams]: [CommunityState; 3],
+) -> Option<ScreenLoads> {
+    let needs_load = |state| matches!(state, CommunityState::Idle | CommunityState::Error);
+    let loads = ScreenLoads {
+        news: matches!(screen, Screen::Home | Screen::News) && needs_load(news),
+        ranking: matches!(screen, Screen::Home | Screen::Ranking) && needs_load(ranking),
+        teams: screen == Screen::Teams && needs_load(teams),
+    };
+    (loads == ScreenLoads::default() || may_load(window_visible, login_presented)).then_some(loads)
+}
+
+fn may_load(window_visible: bool, login_presented: bool) -> bool {
+    window_visible && !login_presented
 }
 
 #[derive(Default)]
@@ -61,19 +92,20 @@ pub fn connect(ui: &MainWindow, paths: &AppPaths, runtime: &Handle) {
         teams: RefCell::default(),
         article_id: RefCell::default(),
         ranking_request: Revision::default(),
+        screen_load_timer: Timer::default(),
     });
 
     let model = ui.global::<Community>();
     let c = controller.clone();
-    model.on_open_news(move || c.load_news(false));
+    model.on_open_news(move || c.schedule_screen_load());
     let c = controller.clone();
-    model.on_refresh_news(move || c.load_news(true));
+    model.on_refresh_news(move || c.when_visible(|ui| c.load_news(ui, true)));
     let c = controller.clone();
-    model.on_open_ranking(move || c.load_ranking(false, false));
+    model.on_open_ranking(move || c.schedule_screen_load());
     let c = controller.clone();
-    model.on_refresh_ranking(move || c.load_ranking(false, true));
+    model.on_refresh_ranking(move || c.when_visible(|ui| c.load_ranking(ui, false, true)));
     let c = controller.clone();
-    model.on_open_teams(move || c.load_ranking(true, false));
+    model.on_open_teams(move || c.when_visible(|ui| c.load_ranking(ui, true, false)));
 
     let c = controller.clone();
     model.on_set_news_category(move |category| {
@@ -105,7 +137,7 @@ pub fn connect(ui: &MainWindow, paths: &AppPaths, runtime: &Handle) {
             model.set_ranking_stale(false);
             model.set_ranking_state(CommunityState::Idle);
             if ui.global::<Nav>().get_current() == Screen::Ranking {
-                c.load_ranking(false, false);
+                c.schedule_screen_load();
             }
         }
     });
@@ -150,26 +182,64 @@ pub fn connect(ui: &MainWindow, paths: &AppPaths, runtime: &Handle) {
         }
     });
 
-    let weak = ui.as_weak();
-    ui.on_community_screen_opened(move |screen| {
-        if let Some(ui) = weak.upgrade()
-            && !ui.global::<Login>().get_presented()
-            && visible(ui.window())
-        {
-            let model = ui.global::<Community>();
-            match screen {
-                Screen::Home | Screen::News => model.invoke_open_news(),
-                Screen::Ranking => model.invoke_open_ranking(),
-                Screen::Teams => model.invoke_open_teams(),
-                _ => (),
-            }
-        }
-    });
+    let c = controller.clone();
+    ui.on_community_screen_opened(move |_| c.schedule_screen_load());
+    controller.schedule_screen_load();
 }
 
 impl Controller {
-    fn load_news(self: &Rc<Self>, refresh: bool) {
-        let Some(ui) = self.ui.upgrade() else { return };
+    fn schedule_screen_load(self: &Rc<Self>) {
+        if self.screen_load_timer.running() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        self.screen_load_timer
+            .start(TimerMode::Repeated, SCREEN_LOAD_INTERVAL, move || {
+                if let Some(controller) = weak.upgrade() {
+                    controller.load_current_screen();
+                }
+            });
+    }
+
+    fn load_current_screen(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else {
+            self.screen_load_timer.stop();
+            return;
+        };
+        let model = ui.global::<Community>();
+        let Some(loads) = screen_loads(
+            ui.global::<Nav>().get_current(),
+            visible(ui.window()),
+            ui.global::<Login>().get_presented(),
+            [
+                model.get_news_state(),
+                model.get_ranking_state(),
+                model.get_teams_state(),
+            ],
+        ) else {
+            return;
+        };
+        self.screen_load_timer.stop();
+        if loads.news {
+            self.load_news(&ui, false);
+        }
+        if loads.ranking {
+            self.load_ranking(&ui, false, false);
+        }
+        if loads.teams {
+            self.load_ranking(&ui, true, false);
+        }
+    }
+
+    fn when_visible(&self, load: impl FnOnce(&MainWindow)) {
+        if let Some(ui) = self.ui.upgrade()
+            && may_load(visible(ui.window()), ui.global::<Login>().get_presented())
+        {
+            load(&ui);
+        }
+    }
+
+    fn load_news(self: &Rc<Self>, ui: &MainWindow, refresh: bool) {
         let model = ui.global::<Community>();
         if model.get_news_state() == CommunityState::Loading {
             return;
@@ -271,11 +341,13 @@ impl Controller {
         }
     }
 
-    fn load_ranking(self: &Rc<Self>, teams: bool, refresh: bool) {
-        let Some(ui) = self.ui.upgrade() else { return };
+    fn load_ranking(self: &Rc<Self>, ui: &MainWindow, teams: bool, refresh: bool) {
         let model = ui.global::<Community>();
         let (region, request) = if teams {
-            if model.get_teams_state() == CommunityState::Loading {
+            if matches!(
+                model.get_teams_state(),
+                CommunityState::Loading | CommunityState::Ready
+            ) {
                 return;
             }
             model.set_teams_state(CommunityState::Loading);
@@ -428,6 +500,78 @@ fn open_url(url: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use CommunityState::{Empty, Idle, Loading, Ready};
+
+    #[test]
+    fn initial_home_load_waits_for_native_window() {
+        assert_eq!(screen_loads(Screen::Home, false, false, [Idle; 3]), None);
+        assert_eq!(
+            screen_loads(Screen::Home, true, false, [Idle; 3]),
+            Some(ScreenLoads {
+                news: true,
+                ranking: true,
+                teams: false,
+            })
+        );
+    }
+
+    #[test]
+    fn minimized_teams_load_waits_for_restore() {
+        for _ in 0..3 {
+            assert_eq!(screen_loads(Screen::Teams, false, false, [Idle; 3]), None);
+        }
+        assert_eq!(
+            screen_loads(Screen::Teams, true, false, [Idle; 3]),
+            Some(ScreenLoads {
+                teams: true,
+                ..ScreenLoads::default()
+            })
+        );
+    }
+
+    #[test]
+    fn news_load_waits_for_login_to_close() {
+        assert_eq!(screen_loads(Screen::News, true, true, [Idle; 3]), None);
+        assert_eq!(
+            screen_loads(Screen::News, true, false, [Idle; 3]),
+            Some(ScreenLoads {
+                news: true,
+                ..ScreenLoads::default()
+            })
+        );
+    }
+
+    #[test]
+    fn ranking_screen_only_loads_ranking() {
+        assert_eq!(
+            screen_loads(Screen::Ranking, true, false, [Idle; 3]),
+            Some(ScreenLoads {
+                ranking: true,
+                ..ScreenLoads::default()
+            })
+        );
+    }
+
+    #[test]
+    fn screen_load_skips_loading_and_cached_results() {
+        for states in [[Loading, Loading, Idle], [Ready, Empty, Idle]] {
+            assert_eq!(
+                screen_loads(Screen::Home, true, false, states),
+                Some(ScreenLoads::default())
+            );
+        }
+        assert_eq!(
+            screen_loads(Screen::Home, true, false, [Ready, Idle, Idle]),
+            Some(ScreenLoads {
+                ranking: true,
+                ..ScreenLoads::default()
+            })
+        );
+        assert_eq!(
+            screen_loads(Screen::Teams, true, false, [Idle, Idle, Ready]),
+            Some(ScreenLoads::default())
+        );
+    }
 
     #[test]
     fn consulta_antiga_nao_sobrescreve_regiao_atual() {

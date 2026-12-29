@@ -107,6 +107,8 @@ fn editor_saves_before_switch_and_on_exit() {
     assert!(!pro.invoke_import_crosshair("bind f1 kill".into()));
     pro.invoke_select_category(0);
     pro.invoke_copy_category(0);
+    let code = "CSvbPubOq37zTGqtsPTP5QTrp5CB4xFXiKRLfzJsm49ZRe";
+    assert!(pro.invoke_import_crosshair(format!(" {code} ").into()));
     pro.invoke_edit(5, 123.);
     assert!(session.timer.running());
     pro.invoke_create();
@@ -115,7 +117,9 @@ fn editor_saves_before_switch_and_on_exit() {
     session.flush().unwrap();
     let saved = Store::open(&paths.user_data).unwrap();
     let profiles = &saved.data().perfis;
-    assert_eq!(profiles[0].aim().cl_crosshaircolor_r, Some(123));
+    let mut expected = csclient_steam::sharecode::decode(code).unwrap();
+    expected.cl_crosshaircolor_r = Some(123);
+    assert_eq!(profiles[0].aim(), expected);
     assert_eq!(profiles[0].origins()[0], Some("Personalizado"));
     assert_eq!(
         profiles[1]
