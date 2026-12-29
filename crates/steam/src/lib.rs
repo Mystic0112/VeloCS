@@ -3,8 +3,10 @@
 pub mod benchmark;
 pub mod cfg;
 mod fsio;
+pub mod gamecfg;
 pub mod launch;
 pub mod locate;
 pub mod range;
 pub mod settings;
+pub mod sharecode;
 pub mod vdf;

@@ -33,7 +33,13 @@ impl Source for Local {
     }
 
     fn read(&self, id: u32) -> Result<Settings, SettingsError> {
-        settings::read(&locate::user_cs2_local_cfg_dir(&self.base, id))
+        let mut settings = settings::read(&locate::user_cs2_local_cfg_dir(&self.base, id))?;
+        match csclient_steam::launch::read_launch_options(&locate::localconfig_path(&self.base, id))
+        {
+            Ok(options) => settings.mouse.launch_options = options,
+            Err(error) => tracing::warn!("Opções de inicialização indisponíveis: {error}"),
+        }
+        Ok(settings)
     }
 }
 
@@ -75,6 +81,7 @@ impl Source for Examples {
 pub struct Player {
     pub name: String,
     id: u32,
+    pub is_local: bool,
     source: Rc<dyn Source>,
 }
 
@@ -84,13 +91,14 @@ impl Player {
     }
 }
 
-fn list(source: Rc<dyn Source>) -> Result<Vec<Player>, locate::LocateError> {
+fn list(source: Rc<dyn Source>, is_local: bool) -> Result<Vec<Player>, locate::LocateError> {
     Ok(source
         .players()?
         .into_iter()
         .map(|(id, name)| Player {
             id,
             name,
+            is_local,
             source: source.clone(),
         })
         .collect())
@@ -99,10 +107,13 @@ fn list(source: Rc<dyn Source>) -> Result<Vec<Player>, locate::LocateError> {
 pub fn players() -> Vec<Player> {
     let mut players = locate::steam_base_dir()
         .and_then(|base| {
-            list(Rc::new(Local {
-                base,
-                active: locate::active_process().ok().map(|a| a.active_user),
-            }))
+            list(
+                Rc::new(Local {
+                    base,
+                    active: locate::active_process().ok().map(|a| a.active_user),
+                }),
+                true,
+            )
         })
         .unwrap_or_else(|e| {
             tracing::warn!("Contas locais indisponíveis: {e}");
@@ -113,13 +124,39 @@ pub fn players() -> Vec<Player> {
 }
 
 pub fn examples() -> Vec<Player> {
-    list(Rc::new(Examples)).unwrap_or_default()
+    list(Rc::new(Examples), false).unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn reads_launch_options_from_the_same_temporary_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let cfg = locate::user_cs2_local_cfg_dir(base, 5);
+        let config = locate::localconfig_path(base, 5);
+        fs::create_dir_all(&cfg).unwrap();
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        fs::write(
+            cfg.join("cs2_user_convars_0_slot0.vcfg"),
+            "config { convars { sensitivity 2.5 } }",
+        )
+        .unwrap();
+        fs::write(&config, r#"UserLocalConfigStore { Software { Valve { Steam { apps { 730 { LaunchOptions "-novid -w 1280" } } } } } }"#).unwrap();
+        let local = Local {
+            base: base.into(),
+            active: Some(5),
+        };
+        let settings = local.read(5).unwrap();
+        assert_eq!(settings.mouse.sensitivity, Some(2.5));
+        assert_eq!(
+            settings.mouse.launch_options.as_deref(),
+            Some("-novid -w 1280")
+        );
+    }
 
     #[test]
     fn active_then_recent_only_with_game_data() {
