@@ -1,19 +1,218 @@
 //! Resultado do benchmark público da Oficina lido do `console.log` do CS2.
 //!
-//! Modo manual: o usuário abre o CS2 (com `-condebug`) e o mapa; aqui só se
-//! acompanha o arquivo. Nada é escrito na Steam nem no jogo.
+//! O modo manual acompanha o log. O automático usa um cfg próprio.
 
 use std::{
     fs::{File, Metadata},
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 use crate::locate;
 
 pub const MAP_ID: &str = "3240880604";
 pub const MAP_NAME: &str = "de_dust2";
+pub const AUTO_ARGS: &[&str] = &[
+    "-novid",
+    "-condebug",
+    "+fps_max",
+    "0",
+    "+exec",
+    "velocs_benchmark",
+];
+const AUTO_CFG: &str = "velocs_benchmark.cfg";
+const AUTO_SCRIPT: &str = "r_drawworld true\nmap_workshop 3240880604 de_dust2\n";
+
+pub struct BenchmarkCfg {
+    path: PathBuf,
+    id: FileId,
+}
+
+impl BenchmarkCfg {
+    pub fn create(install: &Path) -> io::Result<Self> {
+        use std::io::Write;
+
+        let path = locate::cs2_cfg_dir(install).join(AUTO_CFG);
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        let result = file.metadata().and_then(|meta| {
+            file.write_all(AUTO_SCRIPT.as_bytes())?;
+            file.sync_all()?;
+            Ok(FileId::of(&meta))
+        });
+        drop(file);
+        match result {
+            Ok(id) => Ok(Self { path, id }),
+            Err(error) => {
+                let _ = std::fs::remove_file(&path);
+                Err(error)
+            }
+        }
+    }
+
+    pub fn remove(self) -> io::Result<()> {
+        let current = match File::open(&self.path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let meta = current.metadata()?;
+        let mut bytes = Vec::new();
+        current
+            .take(AUTO_SCRIPT.len() as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        if FileId::of(&meta) != self.id || bytes != AUTO_SCRIPT.as_bytes() {
+            return Err(io::Error::other(
+                "O cfg foi modificado fora do VeloCS e foi preservado.",
+            ));
+        }
+        std::fs::remove_file(&self.path)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoPhase {
+    Opening,
+    LoadingMap,
+    WaitingForStart,
+    Measuring,
+    Completed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum AutoError {
+    #[error("O CS2 fechou durante o benchmark.")]
+    GameClosed,
+    #[error("O mapa de benchmark está indisponível. Confira a inscrição na Oficina.")]
+    MapMissing,
+    #[error("O CS2 carregou um mapa diferente do mapa de benchmark.")]
+    WrongMap,
+    #[error("O CS2 não gerou um relatório válido de pelo menos 90 segundos.")]
+    NoReport,
+    #[error("O tempo do benchmark se esgotou.")]
+    Timeout,
+    #[error("Benchmark cancelado.")]
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AutoLog {
+    phase: Option<Phase>,
+    wrong_map: bool,
+    left_map: bool,
+    report: Option<Result<Report, AutoError>>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct AutoInput {
+    pub elapsed: Duration,
+    pub cs2_open: bool,
+    pub map_installed: bool,
+    pub cancelled: bool,
+    pub log: AutoLog,
+}
+
+#[derive(Debug)]
+pub struct AutoRun {
+    phase: AutoPhase,
+    seen_game: bool,
+    map_started: bool,
+    measuring_since: Option<Duration>,
+    left_since: Option<Duration>,
+    pub result: Option<Result<Report, AutoError>>,
+}
+
+impl Default for AutoRun {
+    fn default() -> Self {
+        Self {
+            phase: AutoPhase::Opening,
+            seen_game: false,
+            map_started: false,
+            measuring_since: None,
+            left_since: None,
+            result: None,
+        }
+    }
+}
+
+impl AutoRun {
+    pub fn phase(&self) -> AutoPhase {
+        self.phase
+    }
+
+    pub fn progress(&self, now: Duration) -> f32 {
+        match self.phase {
+            AutoPhase::Opening => 0.0,
+            AutoPhase::LoadingMap => 0.05,
+            AutoPhase::WaitingForStart => 0.15,
+            AutoPhase::Measuring => {
+                let measured = now.saturating_sub(self.measuring_since.unwrap_or(now));
+                0.2 + 0.75 * (measured.as_secs_f32() / MIN_MEASURE_SECS as f32).min(1.0)
+            }
+            AutoPhase::Completed => f32::from(matches!(self.result, Some(Ok(_)))),
+        }
+    }
+
+    pub fn step(&mut self, input: AutoInput) {
+        if self.result.is_some() {
+            return;
+        }
+        if input.log.phase == Some(Phase::Measuring) {
+            self.measuring_since.get_or_insert(input.elapsed);
+        }
+        if input.log.left_map {
+            self.left_since.get_or_insert(input.elapsed);
+        }
+        let map_arrived = input.log.phase.is_some() || input.log.report.is_some();
+        let map_deadline = Duration::from_secs(60);
+        let map_late = !self.map_started
+            && (input.elapsed > map_deadline || input.elapsed == map_deadline && !map_arrived);
+        let finished = if input.cancelled {
+            Some(Err(AutoError::Cancelled))
+        } else if !input.map_installed {
+            Some(Err(AutoError::MapMissing))
+        } else if self.seen_game && !input.cs2_open {
+            Some(Err(AutoError::GameClosed))
+        } else if input.log.wrong_map {
+            Some(Err(AutoError::WrongMap))
+        } else if input.elapsed >= Duration::from_secs(300)
+            || self.measuring_since.is_some_and(|start| {
+                input.elapsed.saturating_sub(start) >= Duration::from_secs(240)
+            })
+            || map_late
+        {
+            Some(Err(AutoError::Timeout))
+        } else if let Some(report) = input.log.report {
+            Some(report)
+        } else if self
+            .left_since
+            .is_some_and(|start| input.elapsed.saturating_sub(start) >= Duration::from_secs(5))
+        {
+            Some(Err(AutoError::NoReport))
+        } else {
+            None
+        };
+
+        self.seen_game |= input.cs2_open;
+        self.map_started |= map_arrived;
+        self.phase = if finished.is_some() {
+            AutoPhase::Completed
+        } else if self.measuring_since.is_some() {
+            AutoPhase::Measuring
+        } else if input.log.phase == Some(Phase::InMap) || self.phase == AutoPhase::WaitingForStart
+        {
+            AutoPhase::WaitingForStart
+        } else if self.seen_game || input.log.phase.is_some() {
+            AutoPhase::LoadingMap
+        } else {
+            AutoPhase::Opening
+        };
+        self.result = finished;
+    }
+}
 
 /// Medição mínima para o resultado valer.
 const MIN_MEASURE_SECS: i64 = 90;
@@ -297,6 +496,8 @@ struct Finished {
 
 #[derive(Debug, Default)]
 struct Session {
+    auto: bool,
+    left_map: bool,
     /// Relendo o que já estava no arquivo na abertura: resultado não vale.
     replay: bool,
     explicit_map: Option<LoadingMap>,
@@ -315,9 +516,16 @@ impl Session {
     fn consume(&mut self, line: &str) {
         if let Some(map) = parse_loading_map(line) {
             // Carregar mapa recomeça tudo, inclusive um resultado anterior.
+            let fallback_addon = if self.auto && self.explicit_map.is_none() && !self.in_game {
+                self.fallback_addon.take()
+            } else {
+                None
+            };
             *self = Self {
                 replay: self.replay,
+                auto: self.auto,
                 explicit_map: Some(map),
+                fallback_addon,
                 ..Self::default()
             };
         } else if let Some(id) = parse_mounting_addon(line) {
@@ -333,6 +541,10 @@ impl Session {
         } else if enters_ui_state(line, UI_INGAME) {
             self.in_game = true;
         } else if enters_ui_state(line, UI_MAIN_MENU) {
+            if self.auto {
+                self.left_map |= self.in_game || self.vprof_started;
+                return;
+            }
             // O CS2 nem sempre registra a saída do mapa; o menu é o sinal dela.
             *self = Self {
                 replay: self.replay,
@@ -352,6 +564,13 @@ impl Session {
     fn on_fps_report(&mut self, line: &str, avg_fps: f64, p1_fps: f64) {
         let intervals = self.pending_intervals.take().unwrap_or(0);
         if self.finished.is_some() {
+            return;
+        }
+        if self.auto
+            && (!self.vprof_started
+                || !(self.cfg_execed || self.entity_spawned)
+                || self.identity() != Identity::Match)
+        {
             return;
         }
         let map_confirmed = match self.identity() {
@@ -377,6 +596,13 @@ impl Session {
 
     fn identity(&self) -> Identity {
         if let Some(map) = &self.explicit_map {
+            if self.auto && map.name == MAP_NAME && map.addon.is_none() {
+                return match self.fallback_addon.as_deref() {
+                    Some(MAP_ID) => Identity::Match,
+                    Some(_) => Identity::Wrong,
+                    None => Identity::Unknown,
+                };
+            }
             let right = map.name == MAP_NAME && map.addon.as_deref() == Some(MAP_ID);
             return if right {
                 Identity::Match
@@ -392,6 +618,8 @@ impl Session {
         let wrong = name.is_some_and(|n| n != MAP_NAME) || addon.is_some_and(|a| a != MAP_ID);
         if wrong {
             Identity::Wrong
+        } else if self.auto && (name.is_none() || addon.is_none()) {
+            Identity::Unknown
         } else {
             Identity::Match
         }
@@ -462,6 +690,57 @@ pub struct LogWatcher {
 }
 
 impl LogWatcher {
+    pub fn open_auto(path: PathBuf) -> io::Result<Self> {
+        let mut watcher = Self {
+            path,
+            position: 0,
+            identity: None,
+            head: Vec::new(),
+            lines: LineSplitter::default(),
+            session: Session {
+                auto: true,
+                ..Session::default()
+            },
+        };
+        match File::open(&watcher.path) {
+            Ok(mut file) => {
+                let meta = file.metadata()?;
+                watcher.position = meta.len();
+                watcher.identity = Some(FileId::of(&meta));
+                (&mut file)
+                    .take(watcher.position.min(HEAD_LEN as u64))
+                    .read_to_end(&mut watcher.head)?;
+                if watcher.position > 0 {
+                    file.seek(SeekFrom::Start(watcher.position - 1))?;
+                    let mut last = [0];
+                    file.read_exact(&mut last)?;
+                    watcher.lines.discarding = last != *b"\n";
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        Ok(watcher)
+    }
+
+    pub fn poll_auto(&mut self) -> io::Result<AutoLog> {
+        self.refresh()?;
+        let session = &self.session;
+        let (phase, report) = match session.status() {
+            Status::Done(report) => (None, Some(Ok(report))),
+            Status::Incomplete => (None, Some(Err(AutoError::NoReport))),
+            Status::Pending(Phase::WaitingForMap) => (None, None),
+            Status::Pending(phase) => (Some(phase), None),
+            Status::NoLog => (None, None),
+        };
+        Ok(AutoLog {
+            phase,
+            wrong_map: session.identity() == Identity::Wrong,
+            left_map: session.left_map,
+            report,
+        })
+    }
+
     /// Lê o arquivo que já existe só para saber o contexto (mapa carregado,
     /// medição em curso); resultado anterior à abertura é descartado.
     /// Arquivo ausente não é erro.
@@ -497,7 +776,10 @@ impl LogWatcher {
         self.identity = None;
         self.head.clear();
         self.lines = LineSplitter::default();
-        self.session = Session::default();
+        self.session = Session {
+            auto: self.session.auto,
+            ..Session::default()
+        };
     }
 
     fn refresh(&mut self) -> io::Result<()> {
@@ -570,6 +852,222 @@ mod tests {
     use super::*;
 
     const GOOD_MAP: &str = "Loading map \"de_dust2\" (addon '3240880604')";
+
+    #[test]
+    fn automatic_follows_all_phases_and_stops_on_first_result() {
+        let mut run = AutoRun::default();
+        let mut input = AutoInput {
+            elapsed: Duration::ZERO,
+            cs2_open: false,
+            map_installed: true,
+            cancelled: false,
+            log: AutoLog::default(),
+        };
+        run.step(input);
+        assert_eq!(run.phase(), AutoPhase::Opening);
+        input.cs2_open = true;
+        input.elapsed = Duration::from_secs(3);
+        run.step(input);
+        assert_eq!(run.phase(), AutoPhase::LoadingMap);
+        input.log.phase = Some(Phase::InMap);
+        run.step(input);
+        assert_eq!(run.phase(), AutoPhase::WaitingForStart);
+        input.log.phase = Some(Phase::Measuring);
+        run.step(input);
+        assert_eq!(run.phase(), AutoPhase::Measuring);
+        assert!(run.progress(Duration::from_secs(50)) > run.progress(input.elapsed));
+        let report = Report {
+            avg_fps: 300.0,
+            p1_fps: 150.0,
+            map_confirmed: true,
+        };
+        input.log.report = Some(Ok(report));
+        input.elapsed = Duration::from_secs(93);
+        run.step(input);
+        assert_eq!(run.phase(), AutoPhase::Completed);
+        assert_eq!(run.result, Some(Ok(report)));
+        assert_eq!(run.progress(input.elapsed), 1.0);
+        input.cancelled = true;
+        run.step(input);
+        assert_eq!(run.result, Some(Ok(report)));
+    }
+
+    #[test]
+    fn automatic_has_distinct_terminal_errors_and_deadlines() {
+        let default = AutoInput {
+            elapsed: Duration::ZERO,
+            cs2_open: true,
+            map_installed: true,
+            cancelled: false,
+            log: AutoLog::default(),
+        };
+        for (initial, end, error) in [
+            (
+                default,
+                AutoInput {
+                    cs2_open: false,
+                    ..default
+                },
+                AutoError::GameClosed,
+            ),
+            (
+                default,
+                AutoInput {
+                    map_installed: false,
+                    ..default
+                },
+                AutoError::MapMissing,
+            ),
+            (
+                default,
+                AutoInput {
+                    cancelled: true,
+                    ..default
+                },
+                AutoError::Cancelled,
+            ),
+            (
+                default,
+                AutoInput {
+                    log: AutoLog {
+                        wrong_map: true,
+                        ..AutoLog::default()
+                    },
+                    ..default
+                },
+                AutoError::WrongMap,
+            ),
+            (
+                default,
+                AutoInput {
+                    log: AutoLog {
+                        report: Some(Err(AutoError::NoReport)),
+                        ..AutoLog::default()
+                    },
+                    ..default
+                },
+                AutoError::NoReport,
+            ),
+            (
+                default,
+                AutoInput {
+                    elapsed: Duration::from_secs(60),
+                    ..default
+                },
+                AutoError::Timeout,
+            ),
+            (
+                AutoInput {
+                    log: AutoLog {
+                        phase: Some(Phase::InMap),
+                        ..AutoLog::default()
+                    },
+                    ..default
+                },
+                AutoInput {
+                    elapsed: Duration::from_secs(301),
+                    log: AutoLog {
+                        phase: Some(Phase::InMap),
+                        ..AutoLog::default()
+                    },
+                    ..default
+                },
+                AutoError::Timeout,
+            ),
+            (
+                AutoInput {
+                    log: AutoLog {
+                        phase: Some(Phase::Measuring),
+                        ..AutoLog::default()
+                    },
+                    ..default
+                },
+                AutoInput {
+                    elapsed: Duration::from_secs(241),
+                    ..default
+                },
+                AutoError::Timeout,
+            ),
+            (
+                AutoInput {
+                    log: AutoLog {
+                        phase: Some(Phase::Measuring),
+                        left_map: true,
+                        ..AutoLog::default()
+                    },
+                    ..default
+                },
+                AutoInput {
+                    elapsed: Duration::from_secs(5),
+                    ..default
+                },
+                AutoError::NoReport,
+            ),
+        ] {
+            let mut run = AutoRun::default();
+            run.step(initial);
+            run.step(end);
+            assert_eq!(run.result, Some(Err(error)));
+            assert_eq!(run.phase(), AutoPhase::Completed);
+        }
+    }
+
+    #[test]
+    fn automatic_ignores_old_log_and_checks_map_and_minimum_duration() {
+        let (_dir, path) = tmp_log();
+        let session = format!("{GOOD_MAP}\n{BENCH_CFG}\n{VPROF_STARTED}\n");
+        let summary = |secs| {
+            format!(
+                "[VProf] Summary of 10000 frames and {secs} 1-second intervals\n[VProf] FPS: Avg=201.3, P1=120.6\n"
+            )
+        };
+        let old = format!("{session}{}truncated old line", summary(90));
+        fs::write(&path, old.as_bytes()).unwrap();
+        let mut log = LogWatcher::open_auto(path.clone()).unwrap();
+        append(&path, b"\n");
+        append(&path, session.replace(MAP_ID, "1234").as_bytes());
+        append(&path, summary(90).as_bytes());
+        let wrong = log.poll_auto().unwrap();
+        assert!(wrong.wrong_map);
+        assert_eq!(wrong.report, None);
+        append(&path, session.as_bytes());
+        append(&path, summary(89).as_bytes());
+        assert_eq!(
+            log.poll_auto().unwrap().report,
+            Some(Err(AutoError::NoReport))
+        );
+        append(&path, session.as_bytes());
+        append(&path, summary(90).as_bytes());
+        assert!(
+            log.poll_auto()
+                .unwrap()
+                .report
+                .unwrap()
+                .unwrap()
+                .map_confirmed
+        );
+        assert!(fs::read(path).unwrap().starts_with(old.as_bytes()));
+    }
+
+    #[test]
+    fn automatic_cfg_owns_only_the_file_it_created() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg_dir = locate::cs2_cfg_dir(dir.path());
+        fs::create_dir_all(&cfg_dir).unwrap();
+        let path = cfg_dir.join(AUTO_CFG);
+        fs::write(&path, "do usuário").unwrap();
+        assert!(BenchmarkCfg::create(dir.path()).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "do usuário");
+        fs::remove_file(&path).unwrap();
+        let cfg = BenchmarkCfg::create(dir.path()).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), AUTO_SCRIPT);
+        cfg.remove().unwrap();
+        assert!(!path.exists());
+        let cfg = BenchmarkCfg::create(dir.path()).unwrap();
+        fs::write(&path, "modificado").unwrap();
+        assert!(cfg.remove().is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "modificado");
+    }
 
     fn tmp_log() -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();

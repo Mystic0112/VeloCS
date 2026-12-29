@@ -5,21 +5,29 @@ use std::{
     path::PathBuf,
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
+use anyhow::{Context, ensure};
 use csclient_steam::{
-    benchmark::{self, LogWatcher, MAP_ID, MAP_NAME, Phase, Report, Status},
+    benchmark::{
+        self, AutoError, AutoInput, AutoPhase, AutoRun, BenchmarkCfg, LogWatcher, MAP_ID, MAP_NAME,
+        Phase, Report, Status,
+    },
+    boosters::Preset,
     locate,
 };
-use slint::{ComponentHandle, Weak};
+use csclient_store::Store;
+use slint::{ComponentHandle, ModelRc, VecModel, Weak};
 use tracing::{info, warn};
+use windows::Win32::System::SystemInformation::GetSystemTime;
 
 use crate::{
-    ui::{Benchmark, MainWindow, Tone},
+    fps, play,
+    ui::{Benchmark, Fps2, FpsBenchPhase, FpsComparison, FpsHistoryItem, MainWindow, Tone},
     window,
 };
 
@@ -27,6 +35,274 @@ const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// Falhas seguidas toleradas: o arquivo pode ficar preso enquanto o CS2 o recria.
 const MAX_READ_FAILURES: u32 = 5;
 const CS2_EXE: &str = "cs2.exe";
+
+const HISTORY_NS: &str = "fps-plus";
+const HISTORY_KEY: &str = "benchmark-history";
+const HISTORY_LIMIT: usize = 100;
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) struct HistoryEntry {
+    with_booster: bool,
+    preset: Preset,
+    date: String,
+    average: f64,
+    low: f64,
+}
+
+pub(crate) fn history(store: &Store) -> anyhow::Result<Vec<HistoryEntry>> {
+    let mut history = store
+        .kv_get::<Vec<_>>(HISTORY_NS, HISTORY_KEY)?
+        .unwrap_or_default();
+    history.truncate(HISTORY_LIMIT);
+    Ok(history)
+}
+
+pub(crate) fn record(
+    store: &Store,
+    with_booster: bool,
+    preset: Preset,
+    report: Report,
+) -> anyhow::Result<Vec<HistoryEntry>> {
+    // SAFETY: GetSystemTime devolve a data UTC preenchida pelo Windows.
+    let date = unsafe { GetSystemTime() };
+    let date = format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        date.wYear, date.wMonth, date.wDay, date.wHour, date.wMinute, date.wSecond,
+    );
+    let mut history = history(store)?;
+    history.insert(
+        0,
+        HistoryEntry {
+            with_booster,
+            preset,
+            date,
+            average: report.avg_fps,
+            low: report.p1_fps,
+        },
+    );
+    history.truncate(HISTORY_LIMIT);
+    store.kv_put(HISTORY_NS, HISTORY_KEY, &history)?;
+    Ok(history)
+}
+
+fn gain(before: f64, after: f64) -> Option<i32> {
+    if before <= 0.0 || after < 0.0 {
+        return None;
+    }
+    let percent = ((after - before) / before * 100.0).round();
+    (percent.is_finite() && percent >= f64::from(i32::MIN) && percent <= f64::from(i32::MAX))
+        .then_some(percent as i32)
+}
+
+fn comparison(preset: Preset, history: &[HistoryEntry]) -> FpsComparison {
+    let find = |with_booster| {
+        history
+            .iter()
+            .find(|entry| entry.preset == preset && entry.with_booster == with_booster)
+    };
+    let (Some(before), Some(after)) = (find(false), find(true)) else {
+        return FpsComparison::default();
+    };
+    let (Some(average_gain), Some(low_gain)) = (
+        gain(before.average, after.average),
+        gain(before.low, after.low),
+    ) else {
+        return FpsComparison::default();
+    };
+    FpsComparison {
+        valid: true,
+        before_average: number(before.average).into(),
+        before_low: number(before.low).into(),
+        after_average: number(after.average).into(),
+        after_low: number(after.low).into(),
+        average_gain: average_gain.to_string().into(),
+        low_gain: low_gain.to_string().into(),
+        worse: after.average < before.average,
+    }
+}
+
+pub(crate) fn show_history(model: &Fps2, preset: Preset, history: &[HistoryEntry]) {
+    let (average, low) = history
+        .first()
+        .map(|entry| (number(entry.average), number(entry.low)))
+        .unwrap_or_default();
+    model.set_last_average(average.into());
+    model.set_last_low(low.into());
+    model.set_comparison(comparison(preset, history));
+    model.set_history(ModelRc::new(VecModel::from(
+        history
+            .iter()
+            .map(|entry| FpsHistoryItem {
+                with_booster: entry.with_booster,
+                preset: fps::preset_to_ui(entry.preset),
+                date: entry.date.as_str().into(),
+                average: entry.average as f32,
+                low: entry.low as f32,
+            })
+            .collect::<Vec<_>>(),
+    )));
+}
+
+pub(crate) fn automatic(
+    ui: &Weak<MainWindow>,
+    extra_args: Vec<String>,
+    cancel: &AtomicBool,
+) -> anyhow::Result<(Report, Option<String>)> {
+    let started = Instant::now();
+    cancelled(cancel)?;
+    ensure!(
+        !play::cs2_is_open()?,
+        "Feche o CS2 antes de iniciar o benchmark."
+    );
+    let steam = locate::steam_base_dir().context("Steam não encontrada")?;
+    let install = locate::cs2_install_dir(&steam).context("CS2 não encontrado")?;
+    if !benchmark::is_map_installed(&steam) {
+        return Err(AutoError::MapMissing.into());
+    }
+
+    let mut log = LogWatcher::open_auto(benchmark::console_log_path(&install))
+        .context("Não foi possível abrir o console do CS2")?;
+    let cfg =
+        BenchmarkCfg::create(&install).context("Não foi possível criar velocs_benchmark.cfg")?;
+    let measured = (|| {
+        cancelled(cancel)?;
+        ensure!(
+            !play::cs2_is_open()?,
+            "Feche o CS2 antes de iniciar o benchmark."
+        );
+        let args: Vec<_> = benchmark::AUTO_ARGS
+            .iter()
+            .map(|arg| (*arg).to_owned())
+            .chain(extra_args)
+            .collect();
+        let mut launcher = play::launch_command(Some(&steam), &args)?
+            .spawn()
+            .context("Não foi possível abrir o CS2 para o benchmark")?;
+        let mut state = AutoRun::default();
+        let mut read_failures = 0;
+        loop {
+            cancelled(cancel)?;
+            let cs2_open = play::cs2_is_open()?;
+            if let Some(exit) = launcher.try_wait()? {
+                ensure!(
+                    exit.success() || cs2_open,
+                    "A Steam recusou o lançamento do CS2 ({exit})."
+                );
+            }
+            let log = match log.poll_auto() {
+                Ok(log) => {
+                    read_failures = 0;
+                    log
+                }
+                Err(_) if read_failures < MAX_READ_FAILURES => {
+                    read_failures += 1;
+                    benchmark::AutoLog::default()
+                }
+                Err(e) => return Err(e).context("Não foi possível ler o console do CS2"),
+            };
+            let elapsed = started.elapsed();
+            state.step(AutoInput {
+                elapsed,
+                cs2_open,
+                map_installed: true,
+                cancelled: cancel.load(Ordering::Acquire),
+                log,
+            });
+            if let Some(result) = state.result {
+                return Ok(result?);
+            }
+            let phase = match state.phase() {
+                AutoPhase::Opening => FpsBenchPhase::Opening,
+                AutoPhase::LoadingMap => FpsBenchPhase::LoadingMap,
+                AutoPhase::WaitingForStart => FpsBenchPhase::WaitingForStart,
+                AutoPhase::Measuring => FpsBenchPhase::Measuring,
+                AutoPhase::Completed => FpsBenchPhase::Completed,
+            };
+            let progress = state.progress(elapsed);
+            if ui
+                .upgrade_in_event_loop(move |ui| {
+                    let model = ui.global::<Fps2>();
+                    model.set_bench_phase(phase);
+                    model.set_bench_progress(progress);
+                    model.set_cs2_open(cs2_open);
+                })
+                .is_err()
+            {
+                return Err(AutoError::Cancelled.into());
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+    })();
+    let cleanup = cfg
+        .remove()
+        .context("Não foi possível remover velocs_benchmark.cfg");
+    match (measured, cleanup) {
+        (Ok(report), cleanup) => Ok((report, cleanup.err().map(|error| format!("{error:#}")))),
+        (Err(error), Ok(())) => Err(error),
+        (Err(error), Err(cleanup)) => Err(anyhow::anyhow!("{error:#}\n{cleanup:#}")),
+    }
+}
+
+fn cancelled(cancel: &AtomicBool) -> anyhow::Result<()> {
+    if cancel.load(Ordering::Acquire) {
+        return Err(AutoError::Cancelled.into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod automatic_tests {
+    use super::*;
+
+    #[test]
+    fn gain_rounds_and_comparison_requires_a_complete_pair() {
+        assert_eq!(gain(100.0, 100.0), Some(0));
+        assert_eq!(gain(0.0, 100.0), None);
+        assert_eq!(gain(100.0, 0.0), Some(-100));
+        assert_eq!(gain(200.0, 201.0), Some(1));
+        assert_eq!(gain(200.0, 199.0), Some(-1));
+        let before = HistoryEntry {
+            with_booster: false,
+            preset: Preset::Performance,
+            date: String::new(),
+            average: 100.0,
+            low: 60.0,
+        };
+        let after = HistoryEntry {
+            with_booster: true,
+            average: 99.9,
+            low: 66.0,
+            ..before.clone()
+        };
+        assert!(!comparison(Preset::Performance, std::slice::from_ref(&before)).valid);
+        let pair = [after, before];
+        assert!(!comparison(Preset::Competitive, &pair).valid);
+        let compared = comparison(Preset::Performance, &pair);
+        assert!(compared.valid);
+        assert!(compared.worse);
+        assert_eq!(compared.average_gain.as_str(), "0");
+        assert_eq!(compared.low_gain.as_str(), "10");
+    }
+
+    #[test]
+    fn record_caps_history_at_one_hundred() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(&tmp.path().join("store.sqlite")).unwrap();
+        let report = Report {
+            avg_fps: 100.0,
+            p1_fps: 50.0,
+            map_confirmed: true,
+        };
+        for index in 0..=HISTORY_LIMIT {
+            record(&store, index % 2 == 0, Preset::Balanced, report).unwrap();
+        }
+        let saved = history(&store).unwrap();
+        assert_eq!(saved.len(), HISTORY_LIMIT);
+        assert!(saved[0].with_booster);
+        assert!(!saved[HISTORY_LIMIT - 1].with_booster);
+        assert!(saved.iter().all(|entry| entry.date.ends_with('Z')));
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 struct View {

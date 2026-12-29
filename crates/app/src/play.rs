@@ -16,7 +16,11 @@ use tokio::{runtime::Handle, sync::mpsc, time};
 use tracing::warn;
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, HWND},
+        Foundation::{CloseHandle, ERROR_NO_MORE_FILES, HWND},
+        System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+            TH32CS_SNAPPROCESS,
+        },
         System::Threading::{
             OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
             QueryFullProcessImageNameW,
@@ -30,7 +34,10 @@ use windows::{
 };
 use windows_registry::CURRENT_USER;
 
-use crate::ui::{GameMode, MainWindow, Play, PlayState, Settings};
+use crate::{
+    boosters::Access,
+    ui::{Fps2, GameMode, MainWindow, Play, PlayState, Settings},
+};
 
 enum Event {
     Input(Input),
@@ -47,12 +54,15 @@ struct Work {
     base: Option<PathBuf>,
 }
 
-pub fn connect(ui: &MainWindow, runtime: &Handle) {
+pub fn connect(ui: &MainWindow, runtime: &Handle, boosters: Access) {
     let (events, rx) = mpsc::unbounded_channel();
     let start = events.clone();
     let weak = ui.as_weak();
     ui.global::<Play>().on_start(move || {
         if let Some(ui) = weak.upgrade() {
+            if ui.global::<Fps2>().get_busy() {
+                return;
+            }
             let gamersclub = ui.global::<Settings>().get_mode() == GameMode::Gamersclub;
             let _ = start.send(Event::Input(Input::Start { gamersclub }));
         }
@@ -64,7 +74,7 @@ pub fn connect(ui: &MainWindow, runtime: &Handle) {
 
     let (work, commands) = mpsc::unbounded_channel();
     runtime.spawn(run(ui.as_weak(), rx, work));
-    runtime.spawn(execute(ui.as_weak(), commands, events, Vec::new()));
+    runtime.spawn(execute(ui.as_weak(), commands, events, boosters));
 }
 
 async fn run(
@@ -210,7 +220,7 @@ async fn execute(
     ui: Weak<MainWindow>,
     mut commands: mpsc::UnboundedReceiver<Work>,
     events: mpsc::UnboundedSender<Event>,
-    extra_args: Vec<String>,
+    boosters: Access,
 ) {
     let mut hooks = Hooks::default();
     while let Some(Work { id, action, base }) = commands.recv().await {
@@ -232,10 +242,21 @@ async fn execute(
                 steam_command(base.as_deref(), if silent { &["-silent"] } else { &[] })
                     .and_then(|mut command| command.spawn().map(drop).context("abrir Steam"))
             }
-            Action::Launch => launch(base.as_deref(), &extra_args).await,
+            Action::Launch => match boosters.gate.try_lock() {
+                Ok(_guard) => {
+                    let extra_args = boosters.launch_args();
+                    launch(base.as_deref(), &extra_args).await
+                }
+                Err(_) => Err(anyhow::anyhow!("O FPS+ está ocupado.")),
+            },
             Action::Install => open_url(w!("steam://install/730")),
             Action::Downloads => open_url(w!("steam://nav/downloads")),
-            Action::LaunchUrl => open_url(w!("steam://launch/730")),
+            Action::LaunchUrl => match boosters.gate.try_lock() {
+                Ok(_guard) => {
+                    ensure_plain_launch(&boosters).and_then(|()| open_url(w!("steam://launch/730")))
+                }
+                Err(_) => Err(anyhow::anyhow!("O FPS+ está ocupado.")),
+            },
         };
         if let Err(error) = &result {
             warn!(?action, %error, "falha ao executar ação da Steam");
@@ -262,7 +283,7 @@ fn steam_command(base: Option<&Path>, args: &[&str]) -> Result<Command> {
     Ok(command)
 }
 
-fn launch_command(base: Option<&Path>, extra_args: &[String]) -> Result<Command> {
+pub(crate) fn launch_command(base: Option<&Path>, extra_args: &[String]) -> Result<Command> {
     let app_id = CS2_APP_ID.to_string();
     let mut command = steam_command(base, &["-applaunch", &app_id])?;
     command.args(extra_args);
@@ -286,7 +307,15 @@ async fn launch(base: Option<&Path>, extra_args: &[String]) -> Result<()> {
     }
 }
 
-fn open_url(url: PCWSTR) -> Result<()> {
+fn ensure_plain_launch(boosters: &Access) -> Result<()> {
+    ensure!(
+        boosters.launch_args().is_empty(),
+        "A Steam precisa ser localizada para lançar o CS2 com os argumentos do FPS+."
+    );
+    Ok(())
+}
+
+pub(crate) fn open_url(url: PCWSTR) -> Result<()> {
     // SAFETY: as URLs são literais UTF-16 terminados em NUL e os opcionais são nulos.
     let result = unsafe {
         ShellExecuteW(
@@ -305,6 +334,35 @@ fn open_url(url: PCWSTR) -> Result<()> {
         );
     }
     Ok(())
+}
+
+pub(crate) fn cs2_is_open() -> Result<bool> {
+    let mut entry = PROCESSENTRY32W {
+        dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: a captura é local e a estrutura tem o tamanho exigido pela API.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?;
+        let mut next = Process32FirstW(snapshot, &mut entry);
+        while next.is_ok() {
+            let end = entry
+                .szExeFile
+                .iter()
+                .position(|c| *c == 0)
+                .unwrap_or(entry.szExeFile.len());
+            if String::from_utf16_lossy(&entry.szExeFile[..end]).eq_ignore_ascii_case("cs2.exe") {
+                CloseHandle(snapshot)?;
+                return Ok(true);
+            }
+            next = Process32NextW(snapshot, &mut entry);
+        }
+        CloseHandle(snapshot)?;
+        match next {
+            Err(e) if e.code() == ERROR_NO_MORE_FILES.to_hresult() => Ok(false),
+            other => Ok(other.map(|()| false)?),
+        }
+    }
 }
 
 #[derive(Default)]

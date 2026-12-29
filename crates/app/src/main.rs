@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod benchmark;
+mod boosters;
 mod fps;
 mod instance;
 mod login;
@@ -72,9 +73,10 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
     window::connect(&ui);
     benchmark::connect(&ui);
     let profiles = pro_config::connect(&ui, paths);
-    fps::connect(&ui, runtime.handle().clone());
+    let boosters = boosters::Access::new(&paths.user_data);
+    let _fps = fps::connect(&ui, boosters.clone())?;
     prefs::connect(&ui, build, paths);
-    play::connect(&ui, runtime.handle());
+    play::connect(&ui, runtime.handle(), boosters);
     search::connect(&ui);
     let weak = ui.as_weak();
     ui.global::<Search>()
