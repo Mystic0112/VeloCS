@@ -10,6 +10,7 @@ publish = false
 [workspace.dependencies]
 csclient-core = { path = "crates/core" }
 csclient-native = { path = "crates/native" }
+csclient-steam = { path = "crates/steam" }
 anyhow = "1"
 percent-encoding = "2"
 raw-window-handle = "0.6"

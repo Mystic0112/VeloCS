@@ -81,6 +81,55 @@ export component Card inherits Rectangle {
     }
 }
 
+export component ToneText inherits Text {
+    in property <Tone> tone;
+
+    font-size: 18px;
+    font-weight: 600;
+    wrap: word-wrap;
+    color: root.tone == Tone.good ? Theme.good
+        : root.tone == Tone.warn ? Theme.warn
+        : root.tone == Tone.bad ? Theme.bad
+        : Theme.foreground;
+}
+
+// Texto selecionável com botão de copiar.
+export component CopyField inherits HorizontalLayout {
+    in property <string> text;
+    spacing: 8px;
+
+    Rectangle {
+        horizontal-stretch: 1;
+        height: 36px;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: Theme.background;
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+
+            input := TextInput {
+                text: root.text;
+                read-only: true;
+                single-line: true;
+                font-family: "Consolas";
+                color: Theme.foreground;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    Button {
+        text: "Copiar";
+        clicked => {
+            input.select-all();
+            input.copy();
+        }
+    }
+}
+
 // Título, valor em destaque e uma linha de explicação.
 export component StatusCard inherits Card {
     in property <string> title;
@@ -98,15 +147,9 @@ export component StatusCard inherits Card {
         color: Theme.low-contrast;
     }
 
-    Text {
+    ToneText {
         text: root.value;
-        font-size: 18px;
-        font-weight: 600;
-        wrap: word-wrap;
-        color: root.tone == Tone.good ? Theme.good
-            : root.tone == Tone.warn ? Theme.warn
-            : root.tone == Tone.bad ? Theme.bad
-            : Theme.foreground;
+        tone: root.tone;
     }
 
     if root.detail != "": Text {

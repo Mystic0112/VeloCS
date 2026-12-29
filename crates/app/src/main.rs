@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod benchmark;
 mod fps;
 mod instance;
 mod screens;
@@ -63,6 +64,7 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
     backend.set_data_dir(paths.user_data.to_string_lossy().as_ref().into());
     ui.global::<Nav>().on_info(screens::info);
 
+    benchmark::connect(&ui);
     fps::connect(&ui, runtime.handle().clone());
 
     navigate(&ui, &launch);

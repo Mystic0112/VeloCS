@@ -2,9 +2,10 @@ import { Theme } from "theme.slint";
 import { Backend, Nav, Screen, ScreenInfo } from "nav.slint";
 import { Sidebar } from "sidebar.slint";
 import { Tone } from "components.slint";
+import { Benchmark } from "benchmark.slint";
 import { Fps, FpsScreen, FpsView, StatusItem } from "fps.slint";
 
-export { Backend, Fps, FpsView, Nav, Screen, ScreenInfo, StatusItem, Tone }
+export { Backend, Benchmark, Fps, FpsView, Nav, Screen, ScreenInfo, StatusItem, Tone }
 
 component Line inherits HorizontalLayout {
     in property <string> label;

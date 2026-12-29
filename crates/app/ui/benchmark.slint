@@ -1,0 +1,119 @@
+import { Theme } from "theme.slint";
+import { Button, Card, CopyField, Tone, ToneText } from "components.slint";
+
+export global Benchmark {
+    in property <bool> running;
+    in property <string> command;
+    // Situação da medição; vazia antes da primeira.
+    in property <string> status;
+    in property <string> detail;
+    in property <Tone> tone;
+    // Vazios enquanto não há resultado.
+    in property <string> average;
+    in property <string> low;
+    callback start();
+    callback cancel();
+}
+
+component Step inherits HorizontalLayout {
+    in property <string> number;
+    in property <string> text;
+    spacing: 8px;
+
+    Text {
+        text: root.number;
+        width: 16px;
+        color: Theme.low-contrast;
+    }
+
+    Text {
+        text: root.text;
+        wrap: word-wrap;
+        horizontal-stretch: 1;
+        color: Theme.low-contrast;
+    }
+}
+
+component Metric inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    accessible-role: text;
+    accessible-label: root.label + ": " + root.value;
+
+    Text {
+        text: root.value;
+        font-size: 32px;
+        font-weight: 700;
+        color: Theme.foreground;
+    }
+
+    Text {
+        text: root.label;
+        color: Theme.low-contrast;
+    }
+}
+
+export component BenchmarkCard inherits Card {
+    HorizontalLayout {
+        spacing: 16px;
+
+        Text {
+            text: "Benchmark de FPS";
+            font-size: 18px;
+            font-weight: 600;
+            color: Theme.foreground;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        Button {
+            text: Benchmark.running ? "Cancelar" : "Medir";
+            clicked => {
+                if (Benchmark.running) {
+                    Benchmark.cancel();
+                } else {
+                    Benchmark.start();
+                }
+            }
+        }
+    }
+
+    Step {
+        number: "1.";
+        text: "Na Steam, ponha -condebug nas opções de inicialização do CS2 e abra o jogo.";
+    }
+
+    Step {
+        number: "2.";
+        text: "Clique em Medir e cole este comando no console do CS2:";
+    }
+
+    CopyField {
+        text: Benchmark.command;
+    }
+
+    Step {
+        number: "3.";
+        text: "Fique no jogo até o teste acabar, cerca de 2 minutos. Se você limita o FPS, use fps_max 0 antes e volte ao seu valor depois.";
+    }
+
+    if Benchmark.average != "": HorizontalLayout {
+        padding-top: 8px;
+        spacing: 48px;
+        alignment: start;
+
+        Metric { label: "FPS médio"; value: Benchmark.average; }
+        Metric { label: "FPS no 1% mais lento"; value: Benchmark.low; }
+    }
+
+    if Benchmark.status != "": ToneText {
+        text: Benchmark.status;
+        tone: Benchmark.tone;
+    }
+
+    if Benchmark.detail != "": Text {
+        text: Benchmark.detail;
+        wrap: word-wrap;
+        color: Theme.low-contrast;
+    }
+}
