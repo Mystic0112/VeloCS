@@ -951,8 +951,10 @@ name = "csclient-app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "clipboard-win",
  "csclient-backend",
+ "csclient-community",
  "csclient-core",
  "csclient-native",
  "csclient-steam",
@@ -990,6 +992,20 @@ dependencies = [
  "tracing-subscriber",
  "windows",
  "zeroize",
+]
+
+[[package]]
+name = "csclient-community"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "csclient-store",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.27",
+ "tokio",
 ]
 
 [[package]]

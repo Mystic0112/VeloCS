@@ -8,7 +8,6 @@ import { Fps2, FpsPreset, FpsStatus, FpsOperationStatus, FpsBenchPhase, FpsOpera
 import { Pro, ProfileItem, ValueRow, AimPart } from "pro_config_model.slint";
 import { ProConfigScreen } from "pro_config.slint";
 
-export { Backend, Benchmark, Fps, FpsView, Nav, Screen, ScreenInfo, StatusItem, Tone, Pro, ProfileItem, ValueRow, AimPart }
 export { Fps2, FpsPreset, FpsStatus, FpsOperationStatus, FpsBenchPhase, FpsOperation, FpsHistoryItem, FpsComparison }
 import { GameMode, Settings, WindowsStartup } from "settings_model.slint";
 import { Play, PlayState } from "play_model.slint";
@@ -19,6 +18,8 @@ import { LaunchSettingsPopover } from "launch_settings.slint";
 import { SearchDialog } from "search_dialog.slint";
 import { SettingsScreen } from "settings_screen.slint";
 import { HomeScreen } from "home_screen.slint";
+import { Community, CommunityState, NewsCategory, NewsPeriod, NewsItem, Article, ArticleBlock, ArticleBlockKind, RankingRegion, RankingItem, TeamSort, TeamItem } from "community_model.slint";
+export { Community, CommunityState, NewsCategory, NewsPeriod, NewsItem, Article, ArticleBlock, ArticleBlockKind, RankingRegion, RankingItem, TeamSort, TeamItem }
 
 export {
     AimPart, Backend, Benchmark, Fps, FpsView, GameMode, Login, LoginView,
@@ -44,6 +45,9 @@ export component MainWindow inherits Window {
     title: "VeloCS";
     icon: @image-url("assets/velocs-logo.svg");
     no-frame: true;
+    callback community-screen-opened(Screen);
+    property <Screen> community-screen: Nav.current;
+    changed community-screen => { root.community-screen-opened(root.community-screen); }
     preferred-width: 1400px;
     preferred-height: 864px;
     background: Theme.chrome;

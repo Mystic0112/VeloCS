@@ -10,8 +10,10 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+chrono.workspace = true
 clipboard-win = "5.5"
 csclient-backend = { path = "../backend" }
+csclient-community = { path = "../community" }
 csclient-core.workspace = true
 csclient-native.workspace = true
 csclient-steam.workspace = true
