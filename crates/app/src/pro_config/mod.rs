@@ -1,3 +1,4 @@
+mod apply;
 mod binds;
 mod controls;
 mod domain;
@@ -9,14 +10,18 @@ mod tests;
 mod view;
 
 use crate::ui::{Control, ControlKind, MainWindow, Pro};
+pub use apply::config;
+pub use binds::key_label;
 use csclient_core::paths::AppPaths;
 use domain::{Profile, Profiles};
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel, Weak};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
+pub use storage::Store as ApplyStore;
 use storage::{Error, Store};
 
 enum Present<'a> {
@@ -28,7 +33,7 @@ enum Present<'a> {
 
 pub struct Session {
     ui: Weak<MainWindow>,
-    store: RefCell<Option<Store>>,
+    store: Arc<Mutex<Option<Store>>>,
     timer: Timer,
     players: RefCell<Vec<sources::Player>>,
     selected: RefCell<Profile>,
@@ -42,8 +47,16 @@ pub struct Session {
 }
 
 impl Session {
+    pub fn apply_store(&self) -> Arc<Mutex<Option<Store>>> {
+        self.store.clone()
+    }
+
+    pub fn present_capture(&self, ui: &MainWindow) {
+        self.present(&ui.global::<Pro>(), Present::Full);
+    }
+
     pub fn flush(&self) -> Result<(), Error> {
-        if let Some(store) = self.store.borrow_mut().as_mut() {
+        if let Some(store) = self.store.lock().unwrap().as_mut() {
             store.flush()?;
         }
         Ok(())
@@ -85,7 +98,7 @@ impl Session {
         };
         let pro = ui.global::<Pro>();
         {
-            let mut state = self.store.borrow_mut();
+            let mut state = self.store.lock().unwrap();
             let Some(store) = state.as_mut() else {
                 return;
             };
@@ -110,7 +123,7 @@ impl Session {
     }
 
     fn present(&self, pro: &Pro, present: Present<'_>) {
-        let state = self.store.borrow();
+        let state = self.store.lock().unwrap();
         let Some(store) = state.as_ref() else {
             return;
         };
@@ -250,7 +263,7 @@ impl Session {
             return;
         };
         let pro = ui.global::<Pro>();
-        if self.store.borrow().is_none() {
+        if self.store.lock().unwrap().is_none() {
             return;
         }
         let players = load();
@@ -323,7 +336,7 @@ pub fn connect(ui: &MainWindow, paths: &AppPaths) -> Rc<Session> {
     };
     let session = Rc::new(Session {
         ui: ui.as_weak(),
-        store: RefCell::new(store),
+        store: Arc::new(Mutex::new(store)),
         timer: Timer::default(),
         players: RefCell::default(),
         selected: RefCell::default(),
@@ -372,7 +385,7 @@ pub fn connect(ui: &MainWindow, paths: &AppPaths) -> Rc<Session> {
         {
             let pro = ui.global::<Pro>();
             pro.set_category(i);
-            let state = s.store.borrow();
+            let state = s.store.lock().unwrap();
             if let Some(p) = state
                 .as_ref()
                 .and_then(|store| store.data().perfis.iter().find(|p| p.ativo))
@@ -446,7 +459,7 @@ pub fn connect(ui: &MainWindow, paths: &AppPaths) -> Rc<Session> {
         let Some(aim) = csclient_steam::sharecode::import(&text) else {
             return false;
         };
-        if s.store.borrow().is_none() {
+        if s.store.lock().unwrap().is_none() {
             return false;
         }
         s.update(false, Present::Aim, |data| {

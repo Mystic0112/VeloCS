@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod apply;
 mod benchmark;
 mod fps;
 mod instance;
@@ -73,7 +74,8 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
     let profiles = pro_config::connect(&ui, paths);
     fps::connect(&ui, runtime.handle().clone());
     prefs::connect(&ui, build, paths);
-    play::connect(&ui, runtime.handle());
+    let (apply, _apply_timer) = apply::connect(&ui, runtime.handle(), &paths.user_data, &profiles);
+    play::connect(&ui, runtime.handle(), apply.clone());
     search::connect(&ui);
     login::connect(&ui, runtime.handle().clone(), paths);
 
@@ -97,6 +99,7 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
     }));
 
     let result = slint::run_event_loop();
+    apply.shutdown();
     profiles.flush()?;
     result?;
     info!("encerrado");

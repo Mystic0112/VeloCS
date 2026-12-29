@@ -48,7 +48,7 @@ pub fn key_name(text: &str) -> String {
     gamecfg::key(text).unwrap_or_default()
 }
 
-fn key_label(key: &str) -> String {
+pub fn key_label(key: &str) -> String {
     match key {
         "scroll" => "Scroll".into(),
         "mwheelup" => "Scroll ↑".into(),

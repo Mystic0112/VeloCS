@@ -8,6 +8,7 @@ pub mod launch;
 pub mod locate;
 pub mod play;
 pub mod range;
+pub mod session;
 pub mod settings;
 pub mod sharecode;
 pub mod vdf;

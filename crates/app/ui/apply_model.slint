@@ -1,0 +1,17 @@
+export enum ApplyState { idle, applied, syncing, ready, ready-new-key, ready-no-key, reopen, failed }
+
+export global Apply {
+    in-out property <string> reload-key: "f8";
+    in-out property <string> reload-label: "F8";
+    in-out property <bool> keep-game-changes: true;
+    in-out property <ApplyState> state: idle;
+    in-out property <string> message;
+    in-out property <bool> video-pending;
+
+    callback set-reload-key(string) -> bool;
+    callback clear-reload-key();
+    callback set-keep-game-changes(bool);
+    callback copy-command();
+    callback dismiss();
+    callback confirm-command();
+}
