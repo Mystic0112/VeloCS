@@ -3,9 +3,10 @@
 mod benchmark;
 mod fps;
 mod instance;
-mod pro_config;
+mod login;
 mod play;
 mod prefs;
+mod pro_config;
 mod screens;
 mod search;
 mod window;
@@ -74,6 +75,7 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
     prefs::connect(&ui, build, paths);
     play::connect(&ui, runtime.handle());
     search::connect(&ui);
+    login::connect(&ui, runtime.handle().clone(), paths);
 
     navigate(&ui, &launch);
     ui.show()?;

@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 clipboard-win = "5.5"
+csclient-backend = { path = "../backend" }
 csclient-core.workspace = true
 csclient-native.workspace = true
 csclient-steam.workspace = true

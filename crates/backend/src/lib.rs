@@ -1,1 +1,3 @@
-//! Cliente HTTP (EP-5; depende da decisão A/B de AD-3).
+//! OAuth para o VeloCS.
+
+pub mod auth;
