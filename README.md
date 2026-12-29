@@ -2,7 +2,7 @@
 
 Companion e otimizador de Counter-Strike 2, nativo para Windows, em Rust + Slint.
 
-> Em desenvolvimento. Hoje há a janela, a navegação, a base do núcleo e a tela FPS+, que só lê o estado e mede o FPS com o mapa público [CS2 FPS BENCHMARK DUST2](https://steamcommunity.com/sharedfiles/filedetails/?id=3240880604), de Angel; as outras telas ainda são provisórias.
+> Em desenvolvimento. O app tem medição de FPS com benchmark, perfis de configuração com importação de mira, notícias, rankings e integração de clips com o OBS. Os ajustes no jogo e a integração de clips ainda não foram validados com CS2 e OBS reais.
 
 ## Rodar
 
@@ -23,7 +23,9 @@ Sem `resources/build_info.json` ao lado do executável, o app roda no canal `dev
 | `store` | SQLite, feature flags e valores observáveis |
 | `native` | Clientes dos named pipes do serviço, helper e recorder |
 | `steam` | Steam e CS2: VDF, cfg e launch options |
-| `backend` | Reservado para o cliente HTTP |
+| `backend` | Login via OAuth, desligado nesta versão |
+| `community` | Notícias e rankings com cache local |
+| `clips` | Integração com OBS e biblioteca de clips |
 
 ## Testes
 
