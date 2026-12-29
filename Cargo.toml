@@ -14,6 +14,9 @@ csclient-steam = { path = "crates/steam" }
 anyhow = "1"
 base64 = "0.22.1"
 chrono = "0.4"
+clipboard-win = "5.5"
+futures-util = { version = "0.3", features = ["sink"] }
+httparse = "1"
 percent-encoding = "2"
 rand = { version = "0.10", default-features = false, features = ["sys_rng"] }
 raw-window-handle = "0.6"
@@ -34,6 +37,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4"] }
 windows = "0.62"
 windows-registry = "0.6"
+zeroize = "1"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

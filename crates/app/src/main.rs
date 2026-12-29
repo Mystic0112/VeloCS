@@ -2,6 +2,7 @@
 
 mod benchmark;
 mod boosters;
+mod clips;
 mod community;
 mod fps;
 mod instance;
@@ -65,6 +66,7 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
     info!(version = %build.version, channel = %build.release_channel, "iniciando");
 
     let ui = MainWindow::new()?;
+    let clips = clips::connect(&ui, paths)?;
     let backend = ui.global::<Backend>();
     backend.set_version(build.version.as_str().into());
     backend.set_channel(build.release_channel.as_str().into());
@@ -115,6 +117,7 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
     }));
 
     let result = slint::run_event_loop();
+    drop(clips);
     profiles.flush()?;
     result?;
     info!("encerrado");
