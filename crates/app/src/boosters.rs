@@ -21,6 +21,7 @@ use windows::Win32::System::SystemInformation::{
 pub(crate) struct Access {
     data: PathBuf,
     pub gate: Arc<Mutex<()>>,
+    pub benchmark_gate: Arc<Mutex<()>>,
 }
 
 impl Access {
@@ -28,6 +29,7 @@ impl Access {
         Self {
             data: data.into(),
             gate: Arc::new(Mutex::new(())),
+            benchmark_gate: Arc::new(Mutex::new(())),
         }
     }
 
@@ -162,9 +164,11 @@ mod tests {
                 "status": "Pending",
                 "reason": "",
                 "change": {
-                    "target": { "VideoConfig": video },
-                    "original": original.as_slice(),
-                    "written": written.as_slice(),
+                    "target": { "VideoConfig": {
+                        "path": video,
+                        "preset": "Performance",
+                        "keys": [{"key": "setting.msaa_samples", "original": "4", "written": "1"}],
+                    }},
                     "undoing": false,
                 },
             }],

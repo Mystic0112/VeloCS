@@ -7,7 +7,10 @@ use std::{
 
 use windows_registry::{CURRENT_USER, Key};
 
-use crate::vdf::{self, VdfError};
+use crate::{
+    registry::is_missing,
+    vdf::{self, VdfError},
+};
 
 pub const CS2_APP_ID: u32 = 730;
 /// Chave da Steam em HKCU.
@@ -48,6 +51,11 @@ pub enum LocateError {
 // ---------------------------------------------------------------------------
 
 fn registry_err(key: &str, name: &'static str, source: io::Error) -> LocateError {
+    let source = if is_missing(&source) {
+        io::Error::new(io::ErrorKind::NotFound, source)
+    } else {
+        source
+    };
     LocateError::Registry {
         key: key.to_string(),
         name,
@@ -488,43 +496,13 @@ mod tests {
         }
     }
 
-    /// Chave de teste própria em HKCU (`Software\csclient-rs-tests\...`), apagada
-    /// no fim. Nunca toca em `Software\Valve`.
-    struct TestKey {
-        path: String,
-    }
-
-    impl TestKey {
-        fn new(tag: &str) -> Self {
-            let path = format!(
-                r"Software\csclient-rs-tests\{tag}-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_nanos())
-            );
-            CURRENT_USER.create(&path).unwrap();
-            Self { path }
-        }
-
-        fn root(&self) -> Key {
-            CURRENT_USER.open(&self.path).unwrap()
-        }
-    }
-
-    impl Drop for TestKey {
-        fn drop(&mut self) {
-            let _ = CURRENT_USER.remove_tree(&self.path);
-        }
-    }
-
     #[test]
     fn reads_steam_path_from_an_injected_registry_root() {
-        let test = TestKey::new("steampath");
+        let test = crate::registry::TestKey::new("steampath");
         let root = test.root();
         assert!(matches!(
             steam_base_dir_in(&root, r"Valve\Steam"),
-            Err(LocateError::Registry { .. })
+            Err(LocateError::Registry { source, .. }) if source.kind() == io::ErrorKind::NotFound
         ));
 
         let steam = root.create(r"Valve\Steam").unwrap();
@@ -540,7 +518,7 @@ mod tests {
 
     #[test]
     fn reads_the_active_process_from_an_injected_registry_root() {
-        let test = TestKey::new("active");
+        let test = crate::registry::TestKey::new("active");
         let root = test.root();
         assert!(active_process_in(&root, r"Valve\Steam").is_err());
 

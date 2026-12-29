@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod apply;
 mod benchmark;
 mod boosters;
 mod community;
@@ -77,7 +78,8 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
     let boosters = boosters::Access::new(&paths.user_data);
     let _fps = fps::connect(&ui, boosters.clone())?;
     prefs::connect(&ui, build, paths);
-    play::connect(&ui, runtime.handle(), boosters);
+    let (apply, _apply_timer) = apply::connect(&ui, runtime.handle(), &boosters, &profiles);
+    play::connect(&ui, runtime.handle(), boosters, apply.clone());
     search::connect(&ui);
     let weak = ui.as_weak();
     ui.global::<Search>()
@@ -93,7 +95,6 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
     navigate(&ui, &launch);
     community::connect(&ui, paths, runtime.handle());
     ui.show()?;
-    window::disable_resize(ui.window());
     if launch.background {
         ui.window().set_minimized(true);
     } else {
@@ -115,6 +116,7 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
     }));
 
     let result = slint::run_event_loop();
+    apply.shutdown();
     profiles.flush()?;
     result?;
     info!("encerrado");
