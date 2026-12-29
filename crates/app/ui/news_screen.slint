@@ -1,0 +1,264 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Button, Selector, StaleBanner, StateNotice } from "components.slint";
+import {
+    ArticleBlockKind, Community, CommunityState, NewsCategory, NewsItem, NewsPeriod,
+} from "community_model.slint";
+
+component NewsCard inherits Rectangle {
+    in property <NewsItem> item;
+    callback clicked();
+
+    height: 132px;
+    background: touch.has-hover ? Theme.card-hover : Theme.card;
+    border-radius: Theme.radius;
+    border-width: Theme.card-border-width;
+    border-color: focus.has-focus ? Theme.text-60
+        : touch.has-hover ? #2a2a2e
+        : Theme.border;
+    clip: true;
+    animate background { duration: 150ms; easing: ease-out; }
+    animate border-color { duration: 150ms; easing: ease-out; }
+
+    accessible-role: button;
+    accessible-label: root.item.title;
+    accessible-action-default => { root.clicked(); }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 6px;
+
+        Text {
+            text: root.item.title;
+            font-size: 14px;
+            font-weight: 600;
+            color: Theme.foreground;
+            overflow: elide;
+        }
+
+        // Resumo até 4 linhas a 40% de opacidade (~64px de altura útil).
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.item.summary;
+                font-size: 12px;
+                color: Theme.text-40;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+        }
+
+        Text {
+            text: root.item.date-label;
+            font-size: 11px;
+            color: Theme.text-60;
+            overflow: elide;
+        }
+    }
+}
+
+export component NewsScreen inherits VerticalLayout {
+    property <int> category-index:
+        Community.news-category == NewsCategory.community ? 1
+        : Community.news-category == NewsCategory.updates ? 2
+        : 0;
+
+    property <int> period-index:
+        Community.news-period == NewsPeriod.today ? 1
+        : Community.news-period == NewsPeriod.week ? 2
+        : Community.news-period == NewsPeriod.month ? 3
+        : Community.news-period == NewsPeriod.oldest ? 4
+        : 0;
+
+    spacing: 16px;
+
+    // Leitura do artigo na mesma tela.
+    if Community.article.title != "": VerticalLayout {
+        vertical-stretch: 1;
+        spacing: 16px;
+
+        HorizontalLayout {
+            spacing: 12px;
+
+            Button {
+                text: "Voltar";
+                clicked => { Community.close-article(); }
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            Button {
+                text: "Abrir no navegador";
+                clicked => { Community.open-article-in-browser(); }
+            }
+        }
+
+        art-scroll := ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+
+            VerticalLayout {
+                padding-bottom: 24px;
+                alignment: start;
+
+                HorizontalLayout {
+                    alignment: center;
+
+                    VerticalLayout {
+                        width: min(768px, max(320px, art-scroll.visible-width - 16px));
+                        spacing: 12px;
+                        alignment: start;
+
+                        Text {
+                            text: Community.article.title;
+                            font-size: 22px;
+                            font-weight: 700;
+                            color: Theme.foreground;
+                            wrap: word-wrap;
+                        }
+
+                        if Community.article.date-label != "": Text {
+                            text: Community.article.date-label;
+                            font-size: 12px;
+                            color: Theme.text-40;
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: #ffffff14;
+                        }
+
+                        for block in Community.article.blocks: VerticalLayout {
+                            padding-top: block.kind == ArticleBlockKind.heading ? 10px : 0px;
+                            padding-left: block.kind == ArticleBlockKind.list-item ? 14px : 0px;
+
+                            Text {
+                                text: block.kind == ArticleBlockKind.list-item ? ("• " + block.text) : block.text;
+                                font-size: block.kind == ArticleBlockKind.heading ? 17px : 14px;
+                                font-weight: block.kind == ArticleBlockKind.heading ? 600 : 400;
+                                color: block.kind == ArticleBlockKind.heading ? Theme.foreground : Theme.text-85;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Lista de notícias.
+    if Community.article.title == "": VerticalLayout {
+        vertical-stretch: 1;
+        spacing: 16px;
+
+        HorizontalLayout {
+            spacing: 10px;
+
+            Text {
+                text: "Notícias";
+                font-size: 24px;
+                font-weight: 600;
+                color: Theme.foreground;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            Selector {
+                width: 176px;
+                label: "Categoria";
+                options: ["Todas as notícias", "Comunidade", "Atualizações"];
+                current-index: root.category-index;
+                selected(idx) => {
+                    Community.set-news-category(
+                        idx == 1 ? NewsCategory.community
+                        : idx == 2 ? NewsCategory.updates
+                        : NewsCategory.all
+                    );
+                }
+            }
+
+            Selector {
+                width: 176px;
+                label: "Período";
+                options: ["Mais recentes", "Hoje", "Essa semana", "Esse mês", "Mais antigas"];
+                current-index: root.period-index;
+                selected(idx) => {
+                    Community.set-news-period(
+                        idx == 1 ? NewsPeriod.today
+                        : idx == 2 ? NewsPeriod.week
+                        : idx == 3 ? NewsPeriod.month
+                        : idx == 4 ? NewsPeriod.oldest
+                        : NewsPeriod.recent
+                    );
+                }
+            }
+        }
+
+        if Community.news-stale: StaleBanner { }
+
+        if Community.news-state == CommunityState.idle || Community.news-state == CommunityState.loading: StateNotice {
+            title: "Carregando notícias…";
+            loading: true;
+        }
+
+        if Community.news-state == CommunityState.error: StateNotice {
+            title: "Não foi possível carregar as notícias.";
+            error: true;
+            action-label: "Tentar de novo";
+            action => { Community.refresh-news(); }
+        }
+
+        if Community.news-state == CommunityState.empty: StateNotice {
+            title: "Nenhuma notícia encontrada";
+            action-label: "Limpar filtros";
+            action => {
+                Community.set-news-category(NewsCategory.all);
+                Community.set-news-period(NewsPeriod.recent);
+            }
+        }
+
+        if Community.news-state == CommunityState.ready: list-scroll := ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+
+            VerticalLayout {
+                spacing: 10px;
+                padding-bottom: 24px;
+                alignment: start;
+
+                for row in ceil(Community.news.length / 2): HorizontalLayout {
+                    spacing: 10px;
+                    height: 132px;
+
+                    for col in 2: NewsCard {
+                        property <int> idx: row * 2 + col;
+                        property <NewsItem> data: Community.news[self.idx];
+                        visible: self.idx < Community.news.length;
+                        width: max(0px, (list-scroll.visible-width - 10px) / 2);
+                        item: self.data;
+                        clicked => { Community.open-article(self.data.id); }
+                    }
+                }
+            }
+        }
+    }
+}

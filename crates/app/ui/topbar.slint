@@ -1,0 +1,199 @@
+import { Theme } from "theme.slint";
+import { Search } from "search_model.slint";
+
+export global WindowChrome {
+    callback drag();
+    callback minimize();
+    callback close();
+}
+
+component KeyCap inherits Rectangle {
+    in property <string> text;
+
+    height: 18px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: #ffffff14;
+    background: #ffffff0c;
+
+    HorizontalLayout {
+        padding-left: 5px;
+        padding-right: 5px;
+
+        Text {
+            text: root.text;
+            font-size: 10px;
+            font-weight: 500;
+            color: Theme.text-40;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component ChromeButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> danger;
+    callback clicked();
+
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: touch.has-hover ? (root.danger ? #ff4d4f33 : #ffffff14) : transparent;
+    animate background { duration: 150ms; easing: ease-out; }
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Image {
+        width: 12px;
+        height: 12px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+        colorize: touch.has-hover ? #ffffff : #ffffff80;
+        animate colorize { duration: 150ms; easing: ease-out; }
+    }
+}
+
+export component TopBar inherits Rectangle {
+    in property <bool> show-search: true;
+
+    height: 40px;
+    background: Theme.chrome;
+
+    // Área de arraste da janela (atrás dos botões interativos).
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                WindowChrome.drag();
+            }
+        }
+    }
+
+    // Esquerda: logo e nome do app.
+    HorizontalLayout {
+        x: 16px;
+        y: 0px;
+        height: parent.height;
+        spacing: 8px;
+        alignment: start;
+
+        Image {
+            width: 20px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+            source: @image-url("assets/velocs-logo.svg");
+            image-fit: contain;
+        }
+
+        Text {
+            text: "VeloCS";
+            font-size: 14px;
+            font-weight: 700;
+            color: Theme.foreground;
+            vertical-alignment: center;
+        }
+    }
+
+    // Centro: botão de busca 360x28.
+    if root.show-search: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 360px;
+        height: 28px;
+        border-radius: 6px;
+        border-width: search-focus.has-focus ? 1px : 0px;
+        border-color: Theme.text-40;
+        background: search-touch.has-hover ? #2a2a2e : #232326;
+        animate background { duration: 150ms; easing: ease-out; }
+
+        accessible-role: button;
+        accessible-label: "Buscar (Ctrl+K)";
+        accessible-action-default => { Search.open = true; }
+
+        search-focus := FocusScope {
+            key-pressed(event) => {
+                if (event.text == Key.Return || event.text == Key.Space) {
+                    Search.open = true;
+                    return accept;
+                }
+                reject
+            }
+        }
+
+        search-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Search.open = true; }
+        }
+
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 6px;
+            spacing: 8px;
+
+            Image {
+                width: 14px;
+                height: 14px;
+                y: (parent.height - self.height) / 2;
+                source: @image-url("assets/icons/search.svg");
+                colorize: Theme.text-25;
+            }
+
+            Text {
+                text: "Buscar";
+                font-size: 12px;
+                color: Theme.text-25;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            HorizontalLayout {
+                spacing: 4px;
+                height: 18px;
+                y: (parent.height - self.height) / 2;
+
+                KeyCap { text: "Ctrl"; }
+                KeyCap { text: "K"; }
+            }
+        }
+    }
+
+    // Direita: divisor, minimizar e fechar.
+    HorizontalLayout {
+        x: parent.width - self.preferred-width - 8px;
+        y: (parent.height - 28px) / 2;
+        height: 28px;
+        spacing: 4px;
+
+        Rectangle {
+            width: 1px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            background: #ffffff1a;
+        }
+
+        Rectangle { width: 4px; }
+
+        ChromeButton {
+            icon: @image-url("assets/icons/minimize.svg");
+            label: "Minimizar";
+            clicked => { WindowChrome.minimize(); }
+        }
+
+        ChromeButton {
+            icon: @image-url("assets/icons/close.svg");
+            label: "Fechar";
+            danger: true;
+            clicked => { WindowChrome.close(); }
+        }
+    }
+}

@@ -1,10 +1,20 @@
+import { ComboBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { GameMode } from "settings_model.slint";
 
 export enum Tone {
     neutral,
     good,
     warn,
     bad,
+}
+
+export enum BadgeKind {
+    neutral,
+    on,
+    off,
+    partial,
+    error,
 }
 
 export component Button inherits Rectangle {
@@ -22,8 +32,8 @@ export component Button inherits Rectangle {
     horizontal-stretch: 0;
     border-radius: Theme.radius;
     border-width: 1px;
-    border-color: focus.has-focus ? Theme.low-contrast : Theme.border;
-    background: root.enabled && touch.has-hover ? Theme.card-hover : Theme.card;
+    border-color: focus.has-focus ? Theme.text-60 : #ffffff18;
+    background: root.enabled && touch.has-hover ? #252528 : #202023;
     opacity: root.enabled ? 1 : 0.5;
 
     accessible-role: button;
@@ -66,11 +76,96 @@ export component Button inherits Rectangle {
     }
 }
 
+export component Switch inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    in property <bool> dim-disabled: true;
+    in property <string> label;
+    callback toggled(bool);
+
+    function flip() {
+        if (root.enabled) {
+            root.toggled(!root.checked);
+        }
+    }
+
+    width: 40px;
+    height: 22px;
+    border-radius: 11px;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.foreground
+        : root.checked ? Theme.on
+        : #ffffff20;
+    background: root.checked ? Theme.on : #2c2c30;
+    opacity: (!root.enabled && root.dim-disabled) ? 0.45 : 1.0;
+    animate background { duration: 180ms; easing: ease-out; }
+    animate border-color { duration: 180ms; easing: ease-out; }
+
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.flip(); }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.flip();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.flip(); }
+    }
+
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        x: root.checked ? 21px : 3px;
+        y: 3px;
+        background: root.checked ? #0a140d : #ffffff;
+        animate x { duration: 180ms; easing: ease-out; }
+    }
+}
+
+export component ModeBadge inherits Rectangle {
+    in property <GameMode> mode;
+    in property <length> size: 24px;
+    in property <bool> active;
+
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent : #ffffff24;
+    background: root.active ? #13f28722 : #2b2b2f;
+
+    Text {
+        text: root.mode == GameMode.gamersclub ? "GC"
+            : root.mode == GameMode.faceit ? "FC"
+            : "S";
+        font-size: root.size * 0.44;
+        font-weight: 700;
+        color: root.active ? Theme.accent : Theme.text-85;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 export component Card inherits Rectangle {
     background: Theme.card;
     border-radius: Theme.radius;
-    border-width: 1px;
+    border-width: Theme.card-border-width;
     border-color: Theme.border;
+    clip: true;
 
     VerticalLayout {
         padding: 16px;
@@ -103,7 +198,7 @@ export component CopyField inherits HorizontalLayout {
         height: 36px;
         border-radius: Theme.radius;
         border-width: 1px;
-        border-color: Theme.border;
+        border-color: #ffffff18;
         background: Theme.background;
 
         HorizontalLayout {
@@ -144,7 +239,7 @@ export component StatusCard inherits Card {
     Text {
         text: root.title;
         font-size: 12px;
-        color: Theme.low-contrast;
+        color: Theme.text-60;
     }
 
     ToneText {
@@ -155,7 +250,7 @@ export component StatusCard inherits Card {
     if root.detail != "": Text {
         text: root.detail;
         wrap: word-wrap;
-        color: Theme.low-contrast;
+        color: Theme.text-60;
     }
 }
 
@@ -175,6 +270,256 @@ export component Notice inherits Card {
     if root.detail != "": Text {
         text: root.detail;
         wrap: word-wrap;
-        color: Theme.low-contrast;
+        color: Theme.text-60;
+    }
+}
+
+export component StatusBadge inherits Rectangle {
+    in property <string> text;
+    in property <BadgeKind> kind: BadgeKind.neutral;
+
+    height: 24px;
+    border-radius: 6px;
+    background: root.kind == BadgeKind.on ? #023f26
+        : root.kind == BadgeKind.off ? #ff64671a
+        : root.kind == BadgeKind.partial ? #ffb90024
+        : root.kind == BadgeKind.error ? #ff646726
+        : #ffffff0d;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+
+        Text {
+            text: root.text;
+            font-size: 12px;
+            font-weight: 600;
+            color: root.kind == BadgeKind.on ? #00ff73
+                : root.kind == BadgeKind.off ? #ff9496
+                : root.kind == BadgeKind.partial ? Theme.warn
+                : root.kind == BadgeKind.error ? Theme.bad
+                : Theme.text-60;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export component Selector inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current-index: 0;
+    in property <bool> enabled: true;
+    in property <bool> dim-disabled: true;
+    in property <string> label;
+    callback selected(int);
+
+    property <int> synced-index: root.current-index;
+    changed synced-index => {
+        combo.current-index = root.synced-index;
+    }
+
+    height: 34px;
+    opacity: (!root.enabled && root.dim-disabled) ? 0.45 : 1.0;
+
+    combo := ComboBox {
+        width: parent.width;
+        height: parent.height;
+        model: root.options;
+        current-index: root.current-index;
+        enabled: root.enabled;
+        accessible-label: root.label;
+        selected(_) => {
+            if (self.current-index != root.current-index) {
+                root.selected(self.current-index);
+            }
+        }
+    }
+}
+
+export component Spinner inherits Rectangle {
+    in property <length> size: 16px;
+    in property <color> tint: Theme.accent;
+
+    property <int> step: 0;
+
+    timer := Timer {
+        interval: 220ms;
+        running: true;
+        triggered => {
+            root.step = mod(root.step + 1, 3);
+        }
+    }
+
+    width: root.size * 1.9;
+    height: root.size;
+
+    HorizontalLayout {
+        spacing: 3px;
+        alignment: center;
+
+        for i in 3: Rectangle {
+            width: max(4px, root.size * 0.32);
+            height: self.width;
+            y: (parent.height - self.height) / 2;
+            border-radius: self.width / 2;
+            background: root.tint;
+            opacity: root.step == i ? 1.0 : 0.28;
+            animate opacity { duration: 180ms; easing: ease-out; }
+        }
+    }
+}
+
+export component ErrorBanner inherits Rectangle {
+    in property <string> text;
+
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: #ff646755;
+    background: #ff64671a;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 10px;
+
+        Text {
+            text: root.text;
+            font-size: 13px;
+            color: #ff9496;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component StaleBanner inherits Rectangle {
+    in property <string> text: "Não foi possível atualizar. Mostrando os últimos dados disponíveis.";
+
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: #ffb90044;
+    background: #ffb90018;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 10px;
+
+        Text {
+            text: root.text;
+            font-size: 13px;
+            color: Theme.warn;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component StateNotice inherits Card {
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> loading;
+    in property <bool> error;
+    in property <string> action-label;
+    callback action();
+
+    border-color: root.error ? #ff646744 : Theme.border;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        alignment: center;
+
+        if root.loading: HorizontalLayout {
+            alignment: start;
+            spacing: 10px;
+
+            Spinner { y: (parent.height - self.height) / 2; }
+
+            Text {
+                text: root.title;
+                font-size: 16px;
+                font-weight: 600;
+                color: Theme.foreground;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+        }
+
+        if !root.loading: Text {
+            text: root.title;
+            font-size: 16px;
+            font-weight: 600;
+            color: root.error ? #ff9496 : Theme.foreground;
+            wrap: word-wrap;
+        }
+
+        if root.detail != "": Text {
+            text: root.detail;
+            font-size: 13px;
+            color: Theme.text-60;
+            wrap: word-wrap;
+        }
+
+        if root.action-label != "": HorizontalLayout {
+            padding-top: 4px;
+            alignment: start;
+
+            Button {
+                text: root.action-label;
+                clicked => { root.action(); }
+            }
+        }
+    }
+}
+
+export component ModalBackdrop inherits Rectangle {
+    in property <length> dialog-width: 464px;
+    in property <bool> dismissible: true;
+    callback dismissed();
+
+    background: #00000099;
+
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            if (root.dismissible) {
+                root.dismissed();
+            }
+        }
+    }
+
+    Rectangle {
+        width: min(root.dialog-width, parent.width - 32px);
+        height: min(content-col.preferred-height, parent.height - 48px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: Theme.card;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: #ffffff1f;
+        drop-shadow-color: #00000080;
+        drop-shadow-blur: 24px;
+        clip: true;
+
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+        }
+
+        content-col := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            alignment: start;
+
+            @children
+        }
     }
 }

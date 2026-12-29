@@ -1,0 +1,449 @@
+import { ScrollView, TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Button, ErrorBanner, ModalBackdrop } from "components.slint";
+import { Pro } from "pro_config_model.slint";
+import { Choice, ColorPicker, HandToggle, NumberField, PresetCard, Toggle } from "pro_config_editor_controls.slint";
+import { Preview } from "pro_config_editor_preview.slint";
+
+component AimControlsTwoCol inherits VerticalLayout {
+    in property <length> col-w: 256px;
+    callback open-import();
+    property <int> style: round(Pro.values[0]);
+    property <bool> outlined: Pro.values[8] > 0;
+    property <bool> dynamic-enabled: self.style == 0 || self.style == 1 || self.style == 2 || self.style == 5 || self.style == 7;
+
+    spacing: 20px;
+    alignment: start;
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        Text {
+            text: "Mira";
+            font-size: 15px;
+            font-weight: 600;
+            color: Theme.foreground;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        Button {
+            text: "Importar mira";
+            height: 30px;
+            clicked => { root.open-import(); }
+        }
+    }
+
+    // 1. Estilo | Tamanho
+    HorizontalLayout {
+        spacing: 20px;
+        Choice {
+            width: root.col-w;
+            label: "Estilo";
+            field: 0;
+            options: [
+                "Cruz dinâmica", "Círculo dinâmico", "Cruz dinâmica (legada)",
+                "Círculo estático", "Cruz estática", "Cruz estática (resposta ao tiro)",
+                "Só o ponto", "Quad dinâmico", "Quadrado estático", "Quad estático",
+            ];
+        }
+        NumberField {
+            width: root.col-w;
+            label: "Tamanho";
+            field: 1;
+            minimum: 0;
+            maximum: 100;
+            step: 1;
+        }
+    }
+
+    // 2. Espaçamento | Espessura
+    HorizontalLayout {
+        spacing: 20px;
+        NumberField {
+            width: root.col-w;
+            label: "Espaçamento";
+            field: 2;
+            minimum: -10;
+            maximum: 100;
+            step: 1;
+        }
+        NumberField {
+            width: root.col-w;
+            label: "Espessura";
+            field: 3;
+            minimum: 1;
+            maximum: 20;
+            step: 1;
+        }
+    }
+
+    // 3. Cor | Opacidade
+    HorizontalLayout {
+        spacing: 20px;
+        ColorPicker {
+            width: root.col-w;
+            label: "Cor";
+            r-field: 5;
+            g-field: 6;
+            b-field: 7;
+        }
+        NumberField {
+            width: root.col-w;
+            label: "Opacidade";
+            field: 4;
+            minimum: 0;
+            maximum: 255;
+            step: 1;
+        }
+    }
+
+    // 4. Contorno | Limite da variação dinâmica
+    HorizontalLayout {
+        spacing: 20px;
+        Choice {
+            width: root.col-w;
+            label: "Contorno";
+            field: 8;
+            options: ["Desligado", "Completo", "Só em cima e à esquerda"];
+        }
+        NumberField {
+            width: root.col-w;
+            label: "Limite da variação dinâmica";
+            field: 13;
+            minimum: 0;
+            maximum: 255;
+            step: 1;
+            enabled: root.dynamic-enabled;
+        }
+    }
+
+    // 5. Cor do contorno | Opacidade do contorno
+    HorizontalLayout {
+        spacing: 20px;
+        ColorPicker {
+            width: root.col-w;
+            label: "Cor do contorno";
+            r-field: 10;
+            g-field: 11;
+            b-field: 12;
+            include-bw: true;
+            enabled: root.outlined;
+        }
+        NumberField {
+            width: root.col-w;
+            label: "Opacidade do contorno";
+            field: 9;
+            minimum: 0;
+            maximum: 255;
+            step: 1;
+            enabled: root.outlined;
+        }
+    }
+
+    Rectangle { height: 1px; background: #ffffff14; }
+
+    // 6. Três interruptores lado a lado
+    HorizontalLayout {
+        spacing: 16px;
+        Toggle { text: "Ponto central"; field: 14; horizontal-stretch: 1; }
+        Toggle { text: "Formato em T"; field: 15; horizontal-stretch: 1; }
+        Toggle { text: "Seguir recoil"; field: 16; horizontal-stretch: 1; }
+    }
+
+    // 7. Estilo 9: Tamanho do quad + Linha da mira de sniper
+    HorizontalLayout {
+        spacing: 20px;
+        if root.style == 9: NumberField {
+            width: root.col-w;
+            label: "Tamanho do quad";
+            field: 23;
+            minimum: 0;
+            maximum: 1;
+            step: 0.01;
+        }
+        NumberField {
+            width: root.col-w;
+            label: "Linha da mira de sniper";
+            field: 24;
+            minimum: 1;
+            maximum: 20;
+            step: 1;
+        }
+    }
+}
+
+component OffsetPad inherits Rectangle {
+    property <float> offset-x: clamp(Pro.values[20], -2, 2.5);
+    property <float> offset-z: clamp(Pro.values[21], -2, 2);
+
+    height: 156px;
+    background: Theme.background;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.foreground : #ffffff1c;
+
+    accessible-role: groupbox;
+    accessible-label: "Posição X e Z. Arraste ou use as setas.";
+
+    // Grade vertical
+    for i in 8: Rectangle {
+        x: 10px + (parent.width - 20px) * (i + 1) / 9;
+        y: 10px;
+        width: 1px;
+        height: parent.height - 20px;
+        background: #ffffff14;
+    }
+    // Grade horizontal
+    for i in 7: Rectangle {
+        y: 10px + (parent.height - 20px) * (i + 1) / 8;
+        x: 10px;
+        height: 1px;
+        width: parent.width - 20px;
+        background: #ffffff14;
+    }
+    // Eixo X = 0
+    Rectangle {
+        x: 10px + (parent.width - 20px) * (2.0 / 4.5);
+        y: 10px;
+        width: 1px;
+        height: parent.height - 20px;
+        background: #ffffff44;
+    }
+    // Eixo Z = 0
+    Rectangle {
+        y: 10px + (parent.height - 20px) * 0.5;
+        x: 10px;
+        height: 1px;
+        width: parent.width - 20px;
+        background: #ffffff44;
+    }
+
+    // Ponto arrastável
+    Rectangle {
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: Theme.accent;
+        border-color: #ffffff;
+        border-width: 2px;
+        x: 3px + (parent.width - 20px) * ((root.offset-x + 2.0) / 4.5);
+        y: 3px + (parent.height - 20px) * ((2.0 - root.offset-z) / 4.0);
+    }
+
+    function drag() {
+        if (root.width > 20px && root.height > 20px) {
+            let nx = clamp(round((45.0 * (pad.mouse-x - 10px) / (root.width - 20px)) - 20.0) / 10.0, -2.0, 2.5);
+            let nz = clamp(round(20.0 - 40.0 * (pad.mouse-y - 10px) / (root.height - 20px)) / 10.0, -2.0, 2.0);
+            Pro.position(nx, nz);
+        }
+    }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow || event.text == Key.RightArrow) {
+                Pro.position(clamp(round((root.offset-x + (event.text == Key.LeftArrow ? -0.1 : 0.1)) * 10) / 10, -2.0, 2.5), root.offset-z);
+                return accept;
+            }
+            if (event.text == Key.UpArrow || event.text == Key.DownArrow) {
+                Pro.position(root.offset-x, clamp(round((root.offset-z + (event.text == Key.UpArrow ? 0.1 : -0.1)) * 10) / 10, -2.0, 2.0));
+                return accept;
+            }
+            reject
+        }
+    }
+
+    pad := TouchArea {
+        mouse-cursor: crosshair;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                focus.focus();
+                root.drag();
+            }
+        }
+        moved => { if (self.pressed) { root.drag(); } }
+    }
+}
+
+component ViewControls inherits HorizontalLayout {
+    spacing: 20px;
+    alignment: stretch;
+
+    // Coluna esquerda: Predefinição (2 cartões), Campo de visão, Profundidade
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 14px;
+        alignment: start;
+
+        VerticalLayout {
+            spacing: 6px;
+            Text {
+                text: "Predefinição";
+                font-size: 12px;
+                color: Theme.text-85;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                PresetCard { title: "Desktop"; preset-index: 1; dot-x: 1.0; dot-z: -1.0; }
+                PresetCard { title: "Clássico"; preset-index: 2; dot-x: 2.5; dot-z: -1.5; }
+            }
+        }
+
+        NumberField {
+            label: "Campo de visão";
+            field: 18;
+            minimum: 60;
+            maximum: 68;
+            step: 1;
+        }
+
+        NumberField {
+            label: "Profundidade";
+            field: 19;
+            minimum: -2;
+            maximum: 2;
+            step: 0.1;
+        }
+    }
+
+    // Coluna direita: Posição (quadrado arrastável) + Mão da arma
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 14px;
+        alignment: start;
+
+        VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                Text {
+                    text: "Posição";
+                    font-size: 12px;
+                    color: Theme.text-85;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: "X " + (round(Pro.values[20] * 10) / 10) + "  Z " + (round(Pro.values[21] * 10) / 10);
+                    font-size: 11px;
+                    font-family: "Consolas";
+                    color: #ffffff;
+                }
+            }
+            OffsetPad { }
+        }
+
+        HandToggle { }
+    }
+}
+
+export component ProEditors inherits Rectangle {
+    property <int> category: Pro.category;
+    property <length> aim-panel-w: 520px;
+    property <length> vm-panel-w: 460px;
+    property <length> panel-w: Pro.category == 0 ? self.aim-panel-w : self.vm-panel-w;
+    property <bool> import-open: false;
+    property <bool> import-error: false;
+    property <string> import-text: "";
+
+    changed category => {
+        tools.content-y = 0px;
+        self.import-open = false;
+        self.import-error = false;
+    }
+
+    // Prévia ocupa toda a área abaixo da barra flutuante
+    Preview {
+        width: parent.width;
+        height: parent.height;
+    }
+
+    // Painel de controles flutuante no canto superior esquerdo sobre a prévia (#19191b a 97%)
+    panel := Rectangle {
+        property <length> box-w: min(root.panel-w, max(320px, parent.width - 24px));
+        x: 12px;
+        y: 12px;
+        width: self.box-w;
+        height: min(max(120px, parent.height - 24px), tools-content.preferred-height + 50px);
+        background: #19191bf7;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: #ffffff14;
+        clip: true;
+
+        VerticalLayout {
+            padding: 24px;
+
+            tools := ScrollView {
+                content-width: self.visible-width;
+
+                tools-content := VerticalLayout {
+                    alignment: start;
+                    if Pro.category == 0: AimControlsTwoCol {
+                        col-w: max(120px, (panel.box-w - 48px - 20px) / 2);
+                        open-import => {
+                            root.import-text = "";
+                            root.import-error = false;
+                            root.import-open = true;
+                        }
+                    }
+                    if Pro.category == 1: ViewControls { }
+                }
+            }
+        }
+    }
+
+    // Diálogo: Importar mira.
+    if root.import-open: ModalBackdrop {
+        width: parent.width;
+        height: parent.height;
+        dialog-width: 520px;
+        dismissed => {
+            root.import-open = false;
+            root.import-error = false;
+        }
+
+        Text {
+            text: "Importar mira";
+            font-size: 18px;
+            font-weight: 600;
+            color: Theme.foreground;
+        }
+
+        TextEdit {
+            height: 150px;
+            text <=> root.import-text;
+            placeholder-text: "Cole os comandos de console da mira";
+            accessible-label: "Comandos de console da mira";
+        }
+
+        if root.import-error: ErrorBanner {
+            text: "Não foi possível ler esses comandos";
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: end;
+
+            Button {
+                text: "Cancelar";
+                clicked => {
+                    root.import-open = false;
+                    root.import-error = false;
+                }
+            }
+
+            Button {
+                text: "Importar";
+                border-color: #13f28766;
+                clicked => {
+                    if (Pro.import-crosshair(root.import-text)) {
+                        root.import-open = false;
+                        root.import-error = false;
+                        root.import-text = "";
+                    } else {
+                        root.import-error = true;
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,18 @@
+import { GameMode, Settings } from "settings_model.slint";
+
+export enum PlayState {
+    updating, sign-in, install, update, running, waiting-steam, gamersclub,
+    preparing, launching, ready,
+}
+
+export global Play {
+    in property <PlayState> state: PlayState.preparing;
+    in property <string> label: "Preparando";
+    in property <bool> enabled;
+    in property <int> remaining;
+    in property <GameMode> mode: Settings.mode;
+    in property <string> error;
+
+    callback start();
+    callback cancel();
+}

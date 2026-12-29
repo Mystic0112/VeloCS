@@ -1,9 +1,18 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod apply;
 mod benchmark;
+mod boosters;
+mod clips;
+mod community;
 mod fps;
 mod instance;
+mod login;
+mod play;
+mod prefs;
+mod pro_config;
 mod screens;
+mod search;
 mod window;
 
 use std::env;
@@ -19,7 +28,7 @@ use instance::Instance;
 mod ui {
     slint::include_modules!();
 }
-use ui::{Backend, MainWindow, Nav};
+use ui::{Backend, MainWindow, Nav, Pro, Search};
 
 fn main() -> Result<()> {
     let exe = env::current_exe().context("caminho do executável")?;
@@ -58,16 +67,35 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
     info!(version = %build.version, channel = %build.release_channel, "iniciando");
 
     let ui = MainWindow::new()?;
+    let clips = clips::connect(&ui, paths)?;
     let backend = ui.global::<Backend>();
     backend.set_version(build.version.as_str().into());
     backend.set_channel(build.release_channel.as_str().into());
     backend.set_data_dir(paths.user_data.to_string_lossy().as_ref().into());
     ui.global::<Nav>().on_info(screens::info);
 
+    window::connect(&ui);
     benchmark::connect(&ui);
-    fps::connect(&ui, runtime.handle().clone());
+    let profiles = pro_config::connect(&ui, paths);
+    let boosters = boosters::Access::new(&paths.user_data);
+    let _fps = fps::connect(&ui, boosters.clone())?;
+    prefs::connect(&ui, build, paths);
+    let (apply, _apply_timer) = apply::connect(&ui, runtime.handle(), &boosters, &profiles);
+    play::connect(&ui, runtime.handle(), boosters, apply.clone());
+    search::connect(&ui);
+    let weak = ui.as_weak();
+    ui.global::<Search>()
+        .on_open_config_section(move |section| {
+            if let Some(ui) = weak.upgrade() {
+                ui.global::<Pro>().invoke_select_category(section);
+                let next = ui.get_open_editor_nonce().wrapping_add(1).max(1);
+                ui.set_open_editor_nonce(next);
+            }
+        });
+    login::connect(&ui, runtime.handle().clone(), paths);
 
     navigate(&ui, &launch);
+    community::connect(&ui, paths, runtime.handle());
     ui.show()?;
     if launch.background {
         ui.window().set_minimized(true);
@@ -79,6 +107,7 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
             navigate(&ui, &launch);
             if !launch.background {
                 window::bring_to_front(ui.window());
+                ui.invoke_community_screen_opened(ui.global::<Nav>().get_current());
             }
         });
         if let Err(e) = queued {
@@ -86,7 +115,11 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
         }
     }));
 
-    slint::run_event_loop()?;
+    let result = slint::run_event_loop();
+    drop(clips);
+    apply.shutdown();
+    profiles.flush()?;
+    result?;
     info!("encerrado");
     Ok(())
 }

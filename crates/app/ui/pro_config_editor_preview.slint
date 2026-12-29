@@ -1,0 +1,196 @@
+import { Theme } from "theme.slint";
+import { Pro } from "pro_config_model.slint";
+
+component ViewmodelWeapon inherits Rectangle {
+    property <float> fov: clamp(Pro.values[18], 60, 68);
+    property <float> depth: clamp(Pro.values[19], -2, 2);
+    property <float> offset-x: clamp(Pro.values[20], -2, 2.5);
+    property <float> offset-z: clamp(Pro.values[21], -2, 2);
+    property <bool> left-hand: Pro.values[22] != 0;
+    property <float> scale: 1.0 - (self.fov - 60.0) * 0.022 - self.depth * 0.055;
+
+    Image {
+        source: @image-url("assets/pro/weapon.svg");
+        image-fit: contain;
+        width: root.height * 0.94 * root.scale;
+        height: self.width * (420.0 / 640.0);
+        property <length> shift-x: root.height * (0.04 + root.offset-x * 0.052);
+        x: root.width / 2 + (root.left-hand ? -self.width - self.shift-x : self.shift-x);
+        y: root.height * (0.54 - root.offset-z * 0.048 - root.depth * 0.03);
+        transform-scale-x: root.left-hand ? -1 : 1;
+    }
+}
+
+component Reticle inherits Rectangle {
+    in property <bool> enlarged;
+    property <length> unit: self.height / 1080 * (root.enlarged ? 8 : 1);
+
+    for part in Pro.parts: Rectangle {
+        x: root.width / 2 + (part.left + part.w / 2) * root.unit - self.width / 2;
+        y: root.height / 2 + (part.top + part.h / 2) * root.unit - self.height / 2;
+        width: max(1px, part.w * root.unit);
+        height: max(1px, part.h * root.unit);
+        background: transparent;
+
+        if part.commands != "": Path {
+            width: parent.width;
+            height: parent.height;
+            viewbox-x: -part.w / 2;
+            viewbox-y: -part.h / 2;
+            viewbox-width: part.w;
+            viewbox-height: part.h;
+            commands: part.commands;
+            stroke: part.tint;
+            stroke-width: max(1px, part.stroke * root.unit);
+            fill: transparent;
+        }
+
+        if part.commands == "": Rectangle {
+            width: parent.width;
+            height: parent.height;
+            border-radius: part.round ? self.width / 2 : 0px;
+            border-width: part.stroke > 0 ? max(1px, part.stroke * root.unit) : 0px;
+            border-color: part.tint;
+            background: part.stroke > 0 ? transparent : part.tint;
+        }
+    }
+}
+
+component OverlayPillButton inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+
+    height: 30px;
+    min-width: 38px;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent
+        : focus.has-focus ? Theme.foreground
+        : touch.has-hover ? Theme.text-60
+        : transparent;
+    background: root.active ? #13f28724
+        : touch.has-hover ? #ffffff18
+        : transparent;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+
+        Text {
+            text: root.text;
+            font-size: 12px;
+            font-weight: root.active ? 600 : 500;
+            color: root.active ? Theme.foreground : Theme.text-85;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component Preview inherits Rectangle {
+    property <bool> enlarged;
+    property <bool> wide: true;
+    property <length> frame-w: root.wide ? root.width : min(root.width, root.height * (4.0 / 3.0));
+    property <length> frame-h: root.wide ? root.height : min(root.height, self.frame-w * (3.0 / 4.0));
+
+    background: #0d0e11;
+    border-radius: Theme.radius;
+    border-width: Theme.card-border-width;
+    border-color: Theme.border;
+    clip: true;
+
+    // Cena (ocupa toda a área em 16:9; em 4:3, mesma área com proporção 4:3 centralizada)
+    Rectangle {
+        x: (parent.width - root.frame-w) / 2;
+        y: (parent.height - root.frame-h) / 2;
+        width: root.frame-w;
+        height: root.frame-h;
+        clip: true;
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: @image-url("assets/pro/villa.svg");
+            image-fit: cover;
+        }
+
+        if Pro.category == 1: ViewmodelWeapon {
+            width: parent.width;
+            height: parent.height;
+        }
+
+        Reticle {
+            width: parent.width;
+            height: parent.height;
+            enlarged: root.enlarged && Pro.category == 0;
+        }
+    }
+
+    // Controles flutuantes no canto superior direito (bloco compacto de 38px de altura).
+    Rectangle {
+        x: parent.width - self.width - 12px;
+        y: 12px;
+        width: pills-row.preferred-width;
+        height: 38px;
+        background: #141416e6;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: #ffffff1a;
+
+        pills-row := HorizontalLayout {
+            padding: 4px;
+            spacing: 4px;
+
+            if Pro.category == 0: OverlayPillButton {
+                text: "8×";
+                label: "Ampliar mira oito vezes";
+                active: root.enlarged;
+                clicked => { root.enlarged = !root.enlarged; }
+            }
+
+            if Pro.category == 0: Rectangle {
+                width: 1px;
+                height: 18px;
+                y: (parent.height - self.height) / 2;
+                background: #ffffff1f;
+            }
+
+            OverlayPillButton {
+                text: "16:9";
+                label: "Proporção 16:9";
+                active: root.wide;
+                clicked => { root.wide = true; }
+            }
+
+            OverlayPillButton {
+                text: "4:3";
+                label: "Proporção 4:3";
+                active: !root.wide;
+                clicked => { root.wide = false; }
+            }
+        }
+    }
+}

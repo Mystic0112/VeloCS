@@ -73,6 +73,10 @@ pub fn launch_option_args(raw: &str) -> Vec<String> {
     raw.split_whitespace().map(str::to_string).collect()
 }
 
+pub(crate) fn thread_args(threads: u32) -> Vec<String> {
+    vec!["-threads".into(), threads.to_string()]
+}
+
 /// Define as launch options, preservando o resto do arquivo byte a byte.
 ///
 /// `is_steam_running` é consultada antes de qualquer leitura ou escrita; se a

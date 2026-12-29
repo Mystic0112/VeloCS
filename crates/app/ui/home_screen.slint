@@ -1,0 +1,479 @@
+import { Theme } from "theme.slint";
+import { Button, Card, Spinner } from "components.slint";
+import { Nav, Screen } from "nav.slint";
+import { Pro } from "pro_config_model.slint";
+import { ProfileAvatar } from "pro_config_shared.slint";
+import {
+    Community, CommunityState, NewsItem, RankingItem,
+} from "community_model.slint";
+
+component HomeNewsRow inherits Rectangle {
+    in property <NewsItem> item;
+    callback clicked();
+
+    height: 62px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.text-60
+        : touch.has-hover ? #2a2a2e
+        : Theme.border;
+    background: touch.has-hover ? Theme.card-hover : Theme.background;
+    clip: true;
+
+    accessible-role: button;
+    accessible-label: root.item.title;
+    accessible-action-default => { root.clicked(); }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: 4px;
+        alignment: center;
+
+        Text {
+            text: root.item.title;
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.foreground;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.item.date-label;
+            font-size: 11px;
+            color: Theme.text-60;
+            overflow: elide;
+        }
+    }
+}
+
+component HomeRankingRow inherits Rectangle {
+    in property <RankingItem> item;
+    callback clicked();
+
+    height: 48px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.text-60
+        : touch.has-hover ? #2a2a2e
+        : Theme.border;
+    background: touch.has-hover ? Theme.card-hover : Theme.background;
+    clip: true;
+
+    accessible-role: button;
+    accessible-label: "#" + root.item.position + " " + root.item.team + ", " + root.item.points + " pontos";
+    accessible-action-default => { root.clicked(); }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+
+        Text {
+            text: "#" + root.item.position;
+            width: 34px;
+            font-size: 13px;
+            font-weight: 700;
+            color: root.item.position == 1 ? Theme.accent : Theme.text-85;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.item.team;
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.foreground;
+            overflow: elide;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.item.points + " pts";
+            font-size: 12px;
+            font-weight: 500;
+            color: Theme.text-60;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component HomeScreen inherits VerticalLayout {
+    init => {
+        if (Pro.profiles.length == 0) {
+            Pro.refresh();
+        }
+        if (Community.ranking-state == CommunityState.idle) {
+            Community.open-ranking();
+        }
+    }
+
+    spacing: 20px;
+    alignment: start;
+
+    // Linha superior: FPS+ e PRO Config com larguras iguais.
+    HorizontalLayout {
+        spacing: 20px;
+
+        Card {
+            width: max(0px, (root.width - 20px) / 2);
+            height: 204px;
+
+            VerticalLayout {
+                padding: 4px;
+                spacing: 14px;
+                vertical-stretch: 1;
+                min-width: 0px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+
+                    Image {
+                        width: 22px;
+                        height: 22px;
+                        y: (parent.height - self.height) / 2;
+                        source: @image-url("assets/icons/bolt.svg");
+                        colorize: Theme.accent;
+                    }
+
+                    Text {
+                        text: "FPS+";
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: Theme.foreground;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                Text {
+                    text: "Ajustes de sistema e hardware para estabilidade e desempenho no CS2.";
+                    font-size: 13px;
+                    color: Theme.text-60;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+
+                Rectangle { vertical-stretch: 1; }
+
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: "Abrir FPS+";
+                        clicked => { Nav.current = Screen.fps; }
+                    }
+                }
+            }
+        }
+
+        Card {
+            width: max(0px, (root.width - 20px) / 2);
+            height: 204px;
+
+            VerticalLayout {
+                padding: 4px;
+                spacing: 14px;
+                vertical-stretch: 1;
+                min-width: 0px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+
+                    Image {
+                        width: 22px;
+                        height: 22px;
+                        y: (parent.height - self.height) / 2;
+                        source: @image-url("assets/icons/target.svg");
+                        colorize: Theme.accent;
+                    }
+
+                    Text {
+                        text: "PRO Config";
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: Theme.foreground;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                if Pro.profiles.length > 0: HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+
+                    for profile[i] in Pro.profiles: Rectangle {
+                        width: 40px;
+                        height: 40px;
+                        border-radius: 20px;
+                        border-width: pfocus.has-focus ? 1px : 0px;
+                        border-color: Theme.text-60;
+
+                        accessible-role: button;
+                        accessible-label: "Ativar perfil " + profile.name;
+                        accessible-checkable: true;
+                        accessible-checked: profile.active;
+                        accessible-action-default => { Pro.activate(i); }
+
+                        pfocus := FocusScope {
+                            key-pressed(event) => {
+                                if (event.text == Key.Return || event.text == Key.Space) {
+                                    Pro.activate(i);
+                                    return accept;
+                                }
+                                reject
+                            }
+                        }
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Pro.activate(i); }
+                        }
+
+                        ProfileAvatar {
+                            x: 1px;
+                            y: 1px;
+                            size: 38px;
+                            initials: profile.initials;
+                            tint: profile.tint;
+                            active: profile.active;
+                        }
+                    }
+                }
+
+                if Pro.profiles.length == 0: Text {
+                    text: "Gerencie seus perfis de mira, viewmodel, vídeo e atalhos.";
+                    font-size: 13px;
+                    color: Theme.text-60;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+
+                Rectangle { vertical-stretch: 1; }
+
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: "Abrir PRO Config";
+                        clicked => { Nav.current = Screen.pro-config; }
+                    }
+                }
+            }
+        }
+    }
+
+    // Linha inferior: Últimas notícias e Valve ranking lado a lado.
+    HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 20px;
+
+        // Coluna esquerda: Últimas notícias (4 primeiras).
+        Card {
+            width: max(0px, (root.width - 20px) / 2);
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                padding: 4px;
+                spacing: 12px;
+                vertical-stretch: 1;
+                alignment: start;
+
+                HorizontalLayout {
+                    spacing: 10px;
+
+                    Text {
+                        text: "Últimas notícias";
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: Theme.foreground;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+
+                    Button {
+                        text: "Ver todas";
+                        height: 30px;
+                        clicked => { Nav.current = Screen.news; }
+                    }
+                }
+
+                if Community.news-state == CommunityState.idle || Community.news-state == CommunityState.loading: HorizontalLayout {
+                    padding-top: 8px;
+                    spacing: 10px;
+                    alignment: start;
+
+                    Spinner { y: (parent.height - self.height) / 2; }
+
+                    Text {
+                        text: "Carregando notícias…";
+                        font-size: 13px;
+                        color: Theme.text-60;
+                        vertical-alignment: center;
+                    }
+                }
+
+                if Community.news-state == CommunityState.error: VerticalLayout {
+                    padding-top: 8px;
+                    spacing: 10px;
+                    alignment: start;
+
+                    Text {
+                        text: "Não foi possível carregar as notícias.";
+                        font-size: 13px;
+                        color: #ff9496;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        alignment: start;
+
+                        Button {
+                            text: "Tentar de novo";
+                            height: 32px;
+                            clicked => { Community.refresh-news(); }
+                        }
+                    }
+                }
+
+                if Community.news-state == CommunityState.empty: Text {
+                    text: "Nenhuma notícia encontrada.";
+                    font-size: 13px;
+                    color: Theme.text-60;
+                }
+
+                if Community.news-state == CommunityState.ready: VerticalLayout {
+                    spacing: 8px;
+                    alignment: start;
+
+                    for i in min(4, Community.news.length): HomeNewsRow {
+                        property <NewsItem> data: Community.news[i];
+                        item: self.data;
+                        clicked => {
+                            Community.open-article(self.data.id);
+                            Nav.current = Screen.news;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Coluna direita: Valve ranking (5 primeiros).
+        Card {
+            width: max(0px, (root.width - 20px) / 2);
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                padding: 4px;
+                spacing: 12px;
+                vertical-stretch: 1;
+                alignment: start;
+
+                HorizontalLayout {
+                    spacing: 10px;
+
+                    Text {
+                        text: "Valve ranking";
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: Theme.foreground;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+
+                    Button {
+                        text: "Ver ranking";
+                        height: 30px;
+                        clicked => { Nav.current = Screen.ranking; }
+                    }
+                }
+
+                if Community.ranking-state == CommunityState.idle || Community.ranking-state == CommunityState.loading: HorizontalLayout {
+                    padding-top: 8px;
+                    spacing: 10px;
+                    alignment: start;
+
+                    Spinner { y: (parent.height - self.height) / 2; }
+
+                    Text {
+                        text: "Carregando ranking…";
+                        font-size: 13px;
+                        color: Theme.text-60;
+                        vertical-alignment: center;
+                    }
+                }
+
+                if Community.ranking-state == CommunityState.error: VerticalLayout {
+                    padding-top: 8px;
+                    spacing: 10px;
+                    alignment: start;
+
+                    Text {
+                        text: "Não foi possível carregar o ranking.";
+                        font-size: 13px;
+                        color: #ff9496;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        alignment: start;
+
+                        Button {
+                            text: "Tentar de novo";
+                            height: 32px;
+                            clicked => { Community.refresh-ranking(); }
+                        }
+                    }
+                }
+
+                if Community.ranking-state == CommunityState.empty: Text {
+                    text: "Nenhum time encontrado.";
+                    font-size: 13px;
+                    color: Theme.text-60;
+                }
+
+                if Community.ranking-state == CommunityState.ready: VerticalLayout {
+                    spacing: 8px;
+                    alignment: start;
+
+                    for i in min(5, Community.ranking.length): HomeRankingRow {
+                        item: Community.ranking[i];
+                        clicked => { Nav.current = Screen.ranking; }
+                    }
+                }
+            }
+        }
+    }
+}

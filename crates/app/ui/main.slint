@@ -1,85 +1,216 @@
 import { Theme } from "theme.slint";
 import { Backend, Nav, Screen, ScreenInfo } from "nav.slint";
 import { Sidebar } from "sidebar.slint";
-import { Tone } from "components.slint";
+import { StateNotice, Tone } from "components.slint";
 import { Benchmark } from "benchmark.slint";
 import { Fps, FpsScreen, FpsView, StatusItem } from "fps.slint";
+import { Fps2, FpsPreset, FpsStatus, FpsOperationStatus, FpsBenchPhase, FpsOperation, FpsHistoryItem, FpsComparison } from "fps_model.slint";
+import { Pro, ProfileItem, ValueRow, AimPart } from "pro_config_model.slint";
+import { ProConfigScreen } from "pro_config.slint";
 
-export { Backend, Benchmark, Fps, FpsView, Nav, Screen, ScreenInfo, StatusItem, Tone }
+export { Fps2, FpsPreset, FpsStatus, FpsOperationStatus, FpsBenchPhase, FpsOperation, FpsHistoryItem, FpsComparison }
+import { GameMode, Settings, WindowsStartup } from "settings_model.slint";
+import { Play, PlayState } from "play_model.slint";
+import { Clips, ClipsState, ClipsListState, ClipItem } from "clips_model.slint";
+export { Clips, ClipsState, ClipsListState, ClipItem }
+import { Apply, ApplyState } from "apply_model.slint";
+export { Apply, ApplyState }
+import { Search, SearchResult } from "search_model.slint";
+import { Login, LoginScreen, LoginView } from "login.slint";
+import { TopBar, WindowChrome } from "topbar.slint";
+import { LaunchSettingsPopover } from "launch_settings.slint";
+import { SearchDialog } from "search_dialog.slint";
+import { SettingsScreen } from "settings_screen.slint";
+import { HomeScreen } from "home_screen.slint";
+import { NewsScreen } from "news_screen.slint";
+import { RankingScreen } from "ranking_screen.slint";
+import { TeamsScreen } from "teams_screen.slint";
+import { GiveawayScreen, MatchesScreen } from "empty_screens.slint";
+import { ClipsDeleteDialog, ClipsDialogs, ClipsRenameDialog, ClipsScreen, ClipsSettingsDialog } from "clips_screen.slint";
+import { Community, CommunityState, NewsCategory, NewsPeriod, NewsItem, Article, ArticleBlock, ArticleBlockKind, RankingRegion, RankingItem, TeamSort, TeamItem } from "community_model.slint";
+export { Community, CommunityState, NewsCategory, NewsPeriod, NewsItem, Article, ArticleBlock, ArticleBlockKind, RankingRegion, RankingItem, TeamSort, TeamItem }
 
-component Line inherits HorizontalLayout {
-    in property <string> label;
-    in property <string> value;
-    spacing: 12px;
-
-    Text {
-        text: root.label;
-        width: 130px;
-        color: Theme.low-contrast;
-    }
-
-    Text {
-        text: root.value;
-        overflow: elide;
-        horizontal-stretch: 1;
-    }
-}
-
-component HomeScreen inherits VerticalLayout {
-    spacing: 8px;
-    alignment: start;
-
-    Line { label: "Versão"; value: Backend.version; }
-    Line { label: "Canal"; value: Backend.channel; }
-    Line { label: "Pasta de dados"; value: Backend.data-dir; }
-}
-
-component PendingScreen inherits VerticalLayout {
-    in property <string> epic;
-    alignment: start;
-
-    Text {
-        text: "Tela ainda não implementada (" + root.epic + ").";
-        color: Theme.low-contrast;
-    }
+export {
+    AimPart, Backend, Benchmark, Fps, FpsView, GameMode, Login, LoginView,
+    Nav, Play, PlayState, Pro, ProfileItem, Screen, ScreenInfo, Search,
+    SearchResult, Settings, StatusItem, Theme, Tone, ValueRow, WindowChrome,
+    WindowsStartup,
 }
 
 export component MainWindow inherits Window {
-    title: "CSClient-rs";
-    preferred-width: 1400px;
-    preferred-height: 864px;
-    min-width: 900px;
-    min-height: 560px;
-    background: Theme.background;
-    default-font-family: "Segoe UI";
+    in-out property <int> open-editor-nonce: 0;
+    property <bool> launch-settings-open: false;
+
+    property <bool> has-custom-header:
+        Nav.current == Screen.news
+        || Nav.current == Screen.ranking
+        || Nav.current == Screen.teams
+        || Nav.current == Screen.clips;
+
+    title: "VeloCS";
+    icon: @image-url("assets/velocs-logo.svg");
+    no-frame: true;
+    callback community-screen-opened(Screen);
+    property <Screen> community-screen: Nav.current;
+    changed community-screen => { root.community-screen-opened(root.community-screen); }
+    width: 1400px;
+    height: 864px;
+    background: Theme.chrome;
+    default-font-family: Theme.font;
     default-font-size: 14px;
 
-    HorizontalLayout {
-        Sidebar { }
+    // Atalhos globais: Ctrl+K (busca) e Esc (fecha busca ou popover).
+    FocusScope {
+        width: 1400px;
+        height: 864px;
+
+        capture-key-pressed(event) => {
+            if (!Login.presented && !ClipsDialogs.capturing-hotkey && event.modifiers.control && (event.text == "k" || event.text == "K")) {
+                root.launch-settings-open = false;
+                Search.open = !Search.open;
+                return accept;
+            }
+            if (event.text == Key.Escape) {
+                if (Search.open) {
+                    Search.open = false;
+                    return accept;
+                }
+                if (root.launch-settings-open) {
+                    root.launch-settings-open = false;
+                    return accept;
+                }
+            }
+            reject
+        }
 
         VerticalLayout {
-            horizontal-stretch: 1;
-            padding: 32px;
-            spacing: 24px;
+            width: 1400px;
+            height: 864px;
 
-            Text {
-                text: Nav.info(Nav.current).title;
-                font-size: 24px;
-                font-weight: 600;
-                color: Theme.foreground;
-                accessible-role: text;
+            TopBar {
+                show-search: !Login.presented;
             }
 
-            if Nav.current == Screen.home: HomeScreen {
+            // Conteúdo principal do app.
+            HorizontalLayout {
+                visible: !Login.presented;
                 vertical-stretch: 1;
+
+                Sidebar {
+                    launch-settings-open: root.launch-settings-open;
+                    toggle-launch-settings => {
+                        root.launch-settings-open = !root.launch-settings-open;
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    background: Theme.background;
+                    border-top-left-radius: 14px;
+                    clip: true;
+
+                    if Nav.current == Screen.fps: FpsScreen {
+                        width: parent.width;
+                        height: parent.height;
+                    }
+
+                    if Nav.current != Screen.fps: VerticalLayout {
+                        width: parent.width;
+                        height: parent.height;
+                        padding: 28px;
+                        spacing: 20px;
+
+                        if !root.has-custom-header: Text {
+                            text: Nav.info(Nav.current).title;
+                            font-size: 24px;
+                            font-weight: 600;
+                            color: Theme.foreground;
+                            accessible-role: text;
+                        }
+
+                        if Nav.current == Screen.home: HomeScreen {
+                            vertical-stretch: 1;
+                        }
+                        if Nav.current == Screen.pro-config: ProConfigScreen {
+                            vertical-stretch: 1;
+                            open-editor-nonce: root.open-editor-nonce;
+                            editor-opened => { root.open-editor-nonce = 0; }
+                        }
+                        if Nav.current == Screen.news: NewsScreen {
+                            vertical-stretch: 1;
+                        }
+                        if Nav.current == Screen.ranking: RankingScreen {
+                            vertical-stretch: 1;
+                        }
+                        if Nav.current == Screen.teams: TeamsScreen {
+                            vertical-stretch: 1;
+                        }
+                        if Nav.current == Screen.matches: MatchesScreen {
+                            vertical-stretch: 1;
+                        }
+                        if Nav.current == Screen.giveaway: GiveawayScreen {
+                            vertical-stretch: 1;
+                        }
+                        if Nav.current == Screen.clips: ClipsScreen {
+                            vertical-stretch: 1;
+                        }
+                        if Nav.current == Screen.settings: SettingsScreen {
+                            vertical-stretch: 1;
+                        }
+                        if Nav.current != Screen.home
+                            && Nav.current != Screen.pro-config
+                            && Nav.current != Screen.news
+                            && Nav.current != Screen.ranking
+                            && Nav.current != Screen.teams
+                            && Nav.current != Screen.matches
+                            && Nav.current != Screen.giveaway
+                            && Nav.current != Screen.clips
+                            && Nav.current != Screen.settings: StateNotice {
+                            title: Nav.info(Nav.current).title;
+                            detail: "Esta seção não está disponível nesta versão.";
+                        }
+                    }
+                }
             }
-            if Nav.current == Screen.fps: FpsScreen {
+
+            // Tela de login sobre o fundo principal (mantendo a barra do topo).
+            if Login.presented: Rectangle {
                 vertical-stretch: 1;
+                background: Theme.background;
+
+                LoginScreen {
+                    width: parent.width;
+                    height: parent.height;
+                }
             }
-            if Nav.current != Screen.home && Nav.current != Screen.fps: PendingScreen {
-                epic: Nav.info(Nav.current).epic;
-                vertical-stretch: 1;
-            }
+        }
+
+        // Painel flutuante de Configurações de inicialização.
+        if !Login.presented: LaunchSettingsPopover {
+            width: parent.width;
+            height: parent.height;
+            open <=> root.launch-settings-open;
+        }
+
+        // Diálogos da tela de Clips (cobrem a janela inteira).
+        if !Login.presented && ClipsDialogs.settings-open: ClipsSettingsDialog {
+            width: parent.width;
+            height: parent.height;
+        }
+        if !Login.presented && ClipsDialogs.confirm-delete-open: ClipsDeleteDialog {
+            width: parent.width;
+            height: parent.height;
+        }
+        if !Login.presented && ClipsDialogs.rename-open: ClipsRenameDialog {
+            width: parent.width;
+            height: parent.height;
+        }
+
+        // Modal de busca (Ctrl+K).
+        if !Login.presented: SearchDialog {
+            width: parent.width;
+            height: parent.height;
         }
     }
 }

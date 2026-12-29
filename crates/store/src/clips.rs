@@ -209,6 +209,26 @@ impl ClipStore {
         Ok(n > 0)
     }
 
+    pub fn set_title(&self, id: &str, title: &str) -> Result<bool> {
+        let n = self.conn.execute(
+            "UPDATE clip SET data_json = json_set(
+                 CASE WHEN json_type(data_json) = 'object' THEN data_json
+                      ELSE json_object('legacy', json(data_json)) END,
+                 '$.title', ?2
+             ) WHERE id = ?1 AND deleted_at IS NULL",
+            params![id, title],
+        )?;
+        Ok(n > 0)
+    }
+
+    pub fn set_missing(&self, id: &str, missing: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE clip SET missing = ?2 WHERE id = ?1 AND deleted_at IS NULL",
+            params![id, missing],
+        )?;
+        Ok(())
+    }
+
     /// Marca como deletado em `now_ms` (unix ms); não apaga a linha nem o
     /// arquivo. `true` se havia um clip ativo com esse id.
     pub fn mark_deleted(&self, id: &str, now_ms: i64) -> Result<bool> {

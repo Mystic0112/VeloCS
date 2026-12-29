@@ -301,7 +301,7 @@ pub struct GsiSettings {
 
 /// Dados que o jogo manda. O escritor original é nativo e não está no bundle:
 /// esta lista é a mais comum do formato, não uma cópia.
-const GSI_DATA: &[&str] = &[
+const GSI_PLAYER_DATA: &[&str] = &[
     "provider",
     "map",
     "round",
@@ -309,6 +309,9 @@ const GSI_DATA: &[&str] = &[
     "player_state",
     "player_weapons",
     "player_match_stats",
+];
+
+const GSI_EXTRA_DATA: &[&str] = &[
     "allplayers_id",
     "allplayers_state",
     "allplayers_match_stats",
@@ -316,11 +319,14 @@ const GSI_DATA: &[&str] = &[
     "phase_countdowns",
 ];
 
-fn gsi_document(settings: &GsiSettings) -> Document {
-    let one = |k: &&str| Entry::string(*k, "1");
+fn gsi_document<'a>(
+    settings: &GsiSettings,
+    name: &str,
+    data: impl Iterator<Item = &'a str>,
+) -> Document {
     Document {
         entries: vec![Entry::block(
-            "CSClient Integration",
+            name,
             vec![
                 Entry::string("uri", format!("http://127.0.0.1:{}", settings.port)),
                 Entry::string("timeout", "5.0"),
@@ -328,7 +334,7 @@ fn gsi_document(settings: &GsiSettings) -> Document {
                 Entry::string("throttle", "0.1"),
                 Entry::string("heartbeat", "30.0"),
                 Entry::block("auth", vec![Entry::string("token", &settings.token)]),
-                Entry::block("data", GSI_DATA.iter().map(one).collect()),
+                Entry::block("data", data.map(|key| Entry::string(key, "1")).collect()),
             ],
         )],
     }
@@ -345,11 +351,40 @@ pub fn write_gsi_config(
         return Err(CfgError::InvalidGsi { field: "token" });
     }
     let path = cfg_dir.join(file_name);
-    let text = vdf::to_string(&gsi_document(settings)).map_err(|source| CfgError::Vdf {
+    let data = GSI_PLAYER_DATA.iter().chain(GSI_EXTRA_DATA).copied();
+    let text = vdf::to_string(&gsi_document(settings, "CSClient Integration", data)).map_err(
+        |source| CfgError::Vdf {
+            path: path.clone(),
+            source,
+        },
+    )?;
+    write_with_backup(&path, text.as_bytes()).map_err(io_err(&path))
+}
+
+pub fn write_clips_gsi_config(
+    cfg_dir: &Path,
+    file_name: &str,
+    settings: &GsiSettings,
+) -> Result<bool, CfgError> {
+    validate_gsi_file_name(file_name)?;
+    if settings.token.is_empty() {
+        return Err(CfgError::InvalidGsi { field: "token" });
+    }
+    let path = cfg_dir.join(file_name);
+    let text = vdf::to_string(&gsi_document(
+        settings,
+        "VeloCS Clips",
+        GSI_PLAYER_DATA.iter().copied(),
+    ))
+    .map_err(|source| CfgError::Vdf {
         path: path.clone(),
         source,
     })?;
-    write_with_backup(&path, text.as_bytes()).map_err(io_err(&path))
+    if read_optional(&path).map_err(io_err(&path))?.as_deref() == Some(text.as_bytes()) {
+        return Ok(false);
+    }
+    crate::fsio::write_atomic(&path, text.as_bytes()).map_err(io_err(&path))?;
+    Ok(true)
 }
 
 /// Lê porta e token do cfg; `None` se o arquivo não existe.

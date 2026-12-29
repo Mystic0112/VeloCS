@@ -1,0 +1,19 @@
+import { StateNotice } from "components.slint";
+
+export component MatchesScreen inherits VerticalLayout {
+    alignment: start;
+
+    StateNotice {
+        title: "Partidas ainda não disponíveis";
+        detail: "O VeloCS ainda não tem uma fonte autorizada de partidas.";
+    }
+}
+
+export component GiveawayScreen inherits VerticalLayout {
+    alignment: start;
+
+    StateNotice {
+        title: "Sorteios não disponíveis";
+        detail: "Os sorteios são do CS Client e não existem no VeloCS.";
+    }
+}

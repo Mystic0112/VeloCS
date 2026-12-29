@@ -1,0 +1,271 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Button, Selector, StaleBanner, StateNotice } from "components.slint";
+import {
+    Community, CommunityState, TeamItem, TeamSort,
+} from "community_model.slint";
+
+component TeamCard inherits Rectangle {
+    in property <TeamItem> item;
+
+    height: 136px;
+    background: Theme.card;
+    border-radius: Theme.radius;
+    border-width: Theme.card-border-width;
+    border-color: Theme.border;
+    clip: true;
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+        alignment: start;
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                text: "#" + root.item.position;
+                font-size: 13px;
+                font-weight: 700;
+                color: Theme.accent;
+                vertical-alignment: center;
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            Text {
+                text: root.item.points + " pts";
+                font-size: 12px;
+                font-weight: 600;
+                color: Theme.text-60;
+                vertical-alignment: center;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+
+            // Monograma circular com a primeira letra do time.
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                border-radius: 17px;
+                background: #232328;
+                border-width: 1px;
+                border-color: #ffffff18;
+                clip: true;
+
+                Rectangle {
+                    width: 9px;
+                    height: 20px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    clip: true;
+
+                    Text {
+                        x: 0px;
+                        y: 0px;
+                        height: parent.height;
+                        text: root.item.team.to-uppercase();
+                        font-family: "Consolas";
+                        font-size: 16px;
+                        font-weight: 700;
+                        color: Theme.foreground;
+                        horizontal-alignment: left;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            Text {
+                text: root.item.team;
+                font-size: 14px;
+                font-weight: 600;
+                color: Theme.foreground;
+                overflow: elide;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: (root.item.players.length > 0 ? root.item.players[0] : "")
+                    + (root.item.players.length > 1 ? ", " + root.item.players[1] : "")
+                    + (root.item.players.length > 2 ? ", " + root.item.players[2] : "")
+                    + (root.item.players.length > 3 ? ", " + root.item.players[3] : "")
+                    + (root.item.players.length > 4 ? ", " + root.item.players[4] : "");
+                font-size: 11px;
+                color: Theme.text-60;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+component PageButton inherits Rectangle {
+    in property <int> page;
+    in property <bool> active;
+    callback clicked();
+
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent
+        : focus.has-focus ? Theme.text-60
+        : #ffffff18;
+    background: root.active ? #13f28722
+        : touch.has-hover ? #252528
+        : #202023;
+
+    accessible-role: button;
+    accessible-label: "Página " + root.page;
+    accessible-checkable: true;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Text {
+        text: "" + root.page;
+        font-size: 12px;
+        font-weight: root.active ? 700 : 500;
+        color: root.active ? Theme.accent : Theme.foreground;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component TeamsScreen inherits VerticalLayout {
+    property <int> sort-index: Community.team-sort == TeamSort.name ? 1 : 0;
+    property <int> page-window: min(7, max(0, Community.team-pages));
+    property <int> page-start: clamp(Community.team-page - 3, 1, max(1, Community.team-pages - self.page-window + 1));
+
+    spacing: 14px;
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        Text {
+            text: "Times";
+            font-size: 24px;
+            font-weight: 600;
+            color: Theme.foreground;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        Selector {
+            width: 140px;
+            label: "Ordenar times";
+            options: ["Ranking", "Nome"];
+            current-index: root.sort-index;
+            selected(idx) => {
+                Community.set-team-sort(idx == 1 ? TeamSort.name : TeamSort.ranking);
+            }
+        }
+    }
+
+    if Community.teams-stale: StaleBanner { }
+
+    if Community.teams-state == CommunityState.idle || Community.teams-state == CommunityState.loading: StateNotice {
+        title: "Carregando times…";
+        loading: true;
+    }
+
+    if Community.teams-state == CommunityState.error: StateNotice {
+        title: "Não foi possível carregar os times.";
+        error: true;
+        action-label: "Tentar de novo";
+        action => { Community.open-teams(); }
+    }
+
+    if Community.teams-state == CommunityState.empty: StateNotice {
+        title: "Nenhum time encontrado";
+        action-label: "Tentar de novo";
+        action => { Community.open-teams(); }
+    }
+
+    if Community.teams-state == CommunityState.ready: VerticalLayout {
+        vertical-stretch: 1;
+        spacing: 12px;
+
+        grid-scroll := ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+
+            VerticalLayout {
+                spacing: 10px;
+                padding-bottom: 24px;
+                alignment: start;
+
+                for row in ceil(Community.teams.length / 4): HorizontalLayout {
+                    spacing: 10px;
+                    height: 136px;
+
+                    for col in 4: TeamCard {
+                        property <int> idx: row * 4 + col;
+                        visible: self.idx < Community.teams.length;
+                        width: max(0px, (grid-scroll.visible-width - 30px) / 4);
+                        item: Community.teams[self.idx];
+                    }
+                }
+            }
+        }
+
+        if Community.team-pages > 1: HorizontalLayout {
+            spacing: 6px;
+            alignment: center;
+
+            Button {
+                text: "Anterior";
+                height: 32px;
+                enabled: Community.team-page > 1;
+                clicked => {
+                    Community.set-team-page(Community.team-page - 1);
+                    grid-scroll.content-y = 0px;
+                }
+            }
+
+            for i in root.page-window: PageButton {
+                property <int> p: root.page-start + i;
+                page: self.p;
+                active: self.p == Community.team-page;
+                clicked => {
+                    Community.set-team-page(self.p);
+                    grid-scroll.content-y = 0px;
+                }
+            }
+
+            Button {
+                text: "Próxima";
+                height: 32px;
+                enabled: Community.team-page < Community.team-pages;
+                clicked => {
+                    Community.set-team-page(Community.team-page + 1);
+                    grid-scroll.content-y = 0px;
+                }
+            }
+        }
+    }
+}

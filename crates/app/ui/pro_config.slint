@@ -1,0 +1,291 @@
+import { Theme } from "theme.slint";
+import { Notice } from "components.slint";
+import { Pro } from "pro_config_model.slint";
+import { Categories, IconButton, ProfileAvatar } from "pro_config_shared.slint";
+import { Overview } from "pro_config_overview.slint";
+import { ProEditors } from "pro_config_editors.slint";
+import { SectionEditors } from "pro_config_section_editors.slint";
+
+component ActiveProfileBadge inherits Rectangle {
+    width: 32px;
+    height: 32px;
+
+    for profile in Pro.profiles: Rectangle {
+        visible: profile.active;
+        width: 32px;
+        height: 32px;
+
+        ProfileAvatar {
+            size: 32px;
+            initials: profile.initials;
+            tint: profile.tint;
+            active: true;
+        }
+    }
+}
+
+component FloatingBar inherits Rectangle {
+    callback back();
+
+    height: 46px;
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 0px;
+        width: bar-layout.preferred-width;
+        height: 46px;
+        background: Theme.card;
+        border-radius: 14px;
+        border-width: Theme.card-border-width;
+        border-color: Theme.border;
+
+        bar-layout := HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 8px;
+            alignment: center;
+
+            ActiveProfileBadge {
+                y: (parent.height - self.height) / 2;
+            }
+
+            Rectangle {
+                width: 1px;
+                height: 20px;
+                y: (parent.height - self.height) / 2;
+                background: #ffffff1a;
+            }
+
+            HorizontalLayout {
+                spacing: 4px;
+                for category[i] in Categories.items: Rectangle {
+                    width: 34px;
+                    height: 34px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 9px;
+                    border-width: cfocus.has-focus ? 1px : 0px;
+                    border-color: Theme.foreground;
+                    background: Pro.category == i ? #2b2b2d
+                        : ctouch.has-hover ? #ffffff14
+                        : transparent;
+
+                    accessible-role: button;
+                    accessible-label: category.title;
+                    accessible-checkable: true;
+                    accessible-checked: Pro.category == i;
+                    accessible-action-default => { Pro.select-category(i); }
+
+                    cfocus := FocusScope {
+                        key-pressed(event) => {
+                            if (event.text == Key.Return || event.text == Key.Space) {
+                                Pro.select-category(i);
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+
+                    ctouch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Pro.select-category(i); }
+                    }
+
+                    Image {
+                        width: 18px;
+                        height: 18px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        source: category.icon;
+                        colorize: Pro.category == i ? Theme.accent : Theme.text-60;
+                    }
+                }
+            }
+
+            Rectangle {
+                width: 1px;
+                height: 20px;
+                y: (parent.height - self.height) / 2;
+                background: #ffffff1a;
+            }
+
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: "\u{e74a}";
+                label: "Voltar ao topo";
+                round: true;
+                clicked => { root.back(); }
+            }
+        }
+    }
+}
+
+component EditorPage inherits VerticalLayout {
+    callback back();
+
+    spacing: 12px;
+
+    FloatingBar {
+        back => { root.back(); }
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        background: Theme.background;
+        clip: true;
+
+        ProEditors {
+            visible: Pro.category < 2;
+            width: parent.width;
+            height: parent.height;
+        }
+        SectionEditors {
+            visible: Pro.category >= 2;
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+}
+
+component Pages inherits Rectangle {
+    in property <int> open-editor-nonce;
+    callback editor-opened();
+
+    property <bool> on-editor: root.open-editor-nonce > 0;
+    // Animação em 0..1 desacoplada da altura para nunca animar no redimensionamento.
+    property <float> page-progress: root.on-editor ? 1.0 : 0.0;
+    animate page-progress {
+        duration: 450ms;
+        easing: cubic-bezier(0.23, 1, 0.32, 1);
+    }
+
+    property <bool> locked;
+    property <length> wheel-accum: 0px;
+
+    init => {
+        if (root.open-editor-nonce > 0) {
+            root.on-editor = true;
+            root.editor-opened();
+        }
+    }
+
+    changed open-editor-nonce => {
+        if (root.open-editor-nonce > 0) {
+            root.locked = false;
+            root.on-editor = true;
+            root.editor-opened();
+        }
+    }
+
+    lock-timer := Timer {
+        interval: 800ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.locked = false;
+            root.wheel-accum = 0px;
+        }
+    }
+
+    function go-to(editor: bool) {
+        if (root.locked || root.on-editor == editor) {
+            return;
+        }
+        root.on-editor = editor;
+        root.wheel-accum = 0px;
+        root.locked = true;
+        lock-timer.running = true;
+        lock-timer.restart();
+    }
+
+    clip: true;
+
+    // Captura Page Down / Page Up quando o foco não está num campo de texto
+    FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.PageDown && !root.on-editor) {
+                root.go-to(true);
+                return accept;
+            }
+            if (event.text == Key.PageUp && root.on-editor) {
+                root.go-to(false);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    // Roda do mouse fora de painéis com rolagem ativa
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        scroll-event(event) => {
+            if (root.locked) {
+                return accept;
+            }
+            if (!root.on-editor && event.delta-y < 0px) {
+                root.wheel-accum += -event.delta-y;
+                if (root.wheel-accum > 20px) {
+                    root.go-to(true);
+                }
+                return accept;
+            }
+            if (root.on-editor && event.delta-y > 0px) {
+                root.wheel-accum += event.delta-y;
+                if (root.wheel-accum > 20px) {
+                    root.go-to(false);
+                }
+                return accept;
+            }
+            root.wheel-accum = 0px;
+            reject
+        }
+    }
+
+    // Página 1: Visão geral
+    Overview {
+        x: 0px;
+        y: -root.page-progress * root.height;
+        width: root.width;
+        height: root.height;
+        opacity: 1.0 - root.page-progress;
+        visible: root.page-progress < 0.999;
+        show-hint: !root.on-editor;
+        inspect(i) => {
+            Pro.select-category(i);
+            root.go-to(true);
+        }
+    }
+
+    // Página 2: Editor
+    EditorPage {
+        x: 0px;
+        y: (1.0 - root.page-progress) * root.height;
+        width: root.width;
+        height: root.height;
+        visible: root.page-progress > 0.001;
+        back => { root.go-to(false); }
+    }
+}
+
+export component ProConfigScreen inherits VerticalLayout {
+    in property <int> open-editor-nonce;
+    callback editor-opened();
+
+    init => { Pro.refresh(); }
+    spacing: 8px;
+
+    if Pro.profiles.length == 0: Notice {
+        title: "Não foi possível abrir os perfis";
+        detail: Pro.error;
+    }
+    if Pro.profiles.length > 0 && Pro.error != "": Text {
+        text: Pro.error;
+        wrap: char-wrap;
+        color: Theme.bad;
+    }
+    if Pro.profiles.length > 0: Pages {
+        vertical-stretch: 1;
+        open-editor-nonce: root.open-editor-nonce;
+        editor-opened => { root.editor-opened(); }
+    }
+}

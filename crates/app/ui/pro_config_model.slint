@@ -1,0 +1,58 @@
+export struct ProfileItem { name: string, initials: string, tint: color, active: bool }
+export struct ValueRow { label: string, value: string }
+// Nos arcos, commands usa o centro como origem e as mesmas unidades de stroke e da caixa na linha média (left/top/w/h).
+export struct AimPart { left: float, top: float, w: float, h: float, round: bool, stroke: float, tint: color, commands: string }
+
+export enum ControlKind { slider, choice, toggle, text }
+export struct Control {
+    id: string,
+    label: string,
+    kind: ControlKind,
+    minimum: float,
+    maximum: float,
+    step: float,
+    decimals: int,
+    value: float,
+    text: string,
+    options: [string],
+    enabled: bool,
+    set: bool,
+    group: string,
+}
+export struct BindItem { action: string, label: string, key: string, key-label: string }
+
+export global Pro {
+    in property <[ProfileItem]> profiles;
+    in property <string> name;
+    in property <[string]> players;
+    in property <int> player;
+    in property <[string]> origins;
+    in property <[bool]> available;
+    in property <[ValueRow]> rows;
+    in property <string> error;
+    in property <int> category;
+    in property <[float]> values;
+    in property <[AimPart]> parts;
+    in property <[Control]> controls;
+    in property <[BindItem]> binds;
+    in property <bool> can-create;
+    out property <string> crosshair-code;
+    callback set-control(string, float);
+    callback set-control-text(string, string);
+    callback clear-section(int);
+    callback unset(string);
+    callback bind(string, string);
+    callback unbind(string);
+    pure callback key-name(string) -> string;
+    callback import-crosshair(string) -> bool;
+    callback refresh();
+    callback create();
+    callback rename(string);
+    callback remove();
+    callback activate(int);
+    callback select-player(int);
+    callback copy-category(int);
+    callback select-category(int);
+    callback edit(int, float);
+    callback position(float, float);
+}
