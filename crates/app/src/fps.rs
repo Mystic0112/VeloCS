@@ -1,476 +1,525 @@
-//! Tela FPS+: lê o estado pelo serviço e o traduz para texto. Não altera nada.
-
-use csclient_native::{
-    pipe::ClientError,
-    service::{BackgroundAppsPhase, BackgroundAppsState, ServiceClient},
-    snapshot::{self, CpuStatus, Cs2, GpuStatus, GpuUndervolt, GpuVendor, Snapshot, TestPhase},
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    },
+    thread,
+    time::Duration,
 };
-use slint::{ComponentHandle, ModelRc, VecModel};
-use tokio::runtime::Handle;
-use tracing::warn;
-use windows_registry::LOCAL_MACHINE;
 
-use crate::ui::{Fps, FpsView, MainWindow, StatusItem, Tone};
+use anyhow::{Result, anyhow, ensure};
+use csclient_steam::{
+    boosters::{Engine, Entry, Inputs, Journal, Operation, Preset, Status},
+    locate,
+};
+use csclient_store::{STORE_FILE, Store};
+use serde::{Deserialize, Serialize};
+use slint::{ComponentHandle, ModelRc, Weak};
+use windows::core::w;
 
-pub fn connect(ui: &MainWindow, runtime: Handle) {
-    let weak = ui.as_weak();
+use crate::{
+    benchmark::{self, HistoryEntry},
+    boosters::{self, Access, Worker},
+    play,
+    ui::{
+        Fps, Fps2, FpsBenchPhase, FpsOperation, FpsOperationStatus, FpsPreset, FpsStatus, FpsView,
+        MainWindow, Play, PlayState, StatusItem, Tone,
+    },
+};
+
+const NS: &str = "fps-plus";
+
+#[derive(Clone, Copy)]
+enum Request {
+    Refresh,
+    Preset(Preset),
+    Apply,
+    Remove,
+    Benchmark(bool),
+    Workshop,
+    FinishSetup,
+}
+
+#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+struct Setup {
+    preset: Preset,
+    done: bool,
+}
+
+pub(crate) fn connect(ui: &MainWindow, access: Access) -> Result<Worker> {
+    let (send, receive) = mpsc::channel();
+    let stop = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(AtomicBool::new(false));
+    let model = ui.global::<Fps2>();
+    model.set_busy(true);
+
+    let dispatch = dispatcher(ui.as_weak(), send.clone());
+    let apply = dispatch.clone();
+    model.on_apply(move || apply(Request::Apply));
+    let remove = dispatch.clone();
+    model.on_remove(move || remove(Request::Remove));
+    let preset = dispatch.clone();
+    model.on_set_preset(move |value| preset(Request::Preset(preset_from_ui(value))));
+    let finish = dispatch.clone();
+    model.on_finish_setup(move || finish(Request::FinishSetup));
+    model.on_open_workshop_map(move || dispatch(Request::Workshop));
+
+    let refresh = send.clone();
     ui.global::<Fps>().on_refresh(move || {
+        let _ = refresh.send(Request::Refresh);
+    });
+    let weak = ui.as_weak();
+    let cancellation = cancel.clone();
+    model.on_start_benchmark(move |with_booster| {
         let Some(ui) = weak.upgrade() else { return };
-        let fps = ui.global::<Fps>();
-        if fps.get_busy() {
+        let model = ui.global::<Fps2>();
+        if model.get_busy() {
             return;
         }
-        fps.set_busy(true);
-        let weak = weak.clone();
-        runtime.spawn(async move {
-            let result = read().await;
-            let queued = weak.upgrade_in_event_loop(move |ui| show(&ui.global::<Fps>(), result));
-            if let Err(e) = queued {
-                warn!("estado lido depois de a janela fechar: {e}");
+        if matches!(
+            ui.global::<Play>().get_state(),
+            PlayState::Launching | PlayState::WaitingSteam
+        ) {
+            model.set_bench_error("Aguarde o lançamento do CS2 terminar.".into());
+            return;
+        }
+        cancellation.store(false, Ordering::Release);
+        model.set_busy(true);
+        model.set_bench_error("".into());
+        model.set_bench_detail("".into());
+        model.set_bench_phase(FpsBenchPhase::Opening);
+        model.set_bench_progress(0.0);
+        let _ = send.send(Request::Benchmark(with_booster));
+    });
+    let cancellation = cancel.clone();
+    model.on_cancel_benchmark(move || cancellation.store(true, Ordering::Release));
+
+    let view = ui.as_weak();
+    let stopped = stop.clone();
+    let cancelled = cancel.clone();
+    let handle = thread::Builder::new()
+        .name("fps-plus".into())
+        .spawn(move || {
+            run(view, &access, &receive, &stopped, &cancelled);
+        })?;
+    Ok(Worker {
+        stop,
+        cancel,
+        handle: Some(handle),
+    })
+}
+
+fn dispatcher(weak: Weak<MainWindow>, sender: Sender<Request>) -> impl Fn(Request) + Clone {
+    move |request| {
+        let Some(ui) = weak.upgrade() else { return };
+        let model = ui.global::<Fps2>();
+        if !model.get_busy() {
+            model.set_busy(true);
+            let _ = sender.send(request);
+        }
+    }
+}
+
+fn run(
+    ui: Weak<MainWindow>,
+    access: &Access,
+    receive: &Receiver<Request>,
+    stop: &AtomicBool,
+    cancel: &AtomicBool,
+) {
+    let store = Store::open(&access.data().join(STORE_FILE));
+    let setup = store
+        .as_ref()
+        .map_err(|e| anyhow!("{e}"))
+        .and_then(|store| Ok(store.kv_get::<Setup>(NS, "setup")?.unwrap_or_default()));
+    let (mut setup, mut store_error) = match setup {
+        Ok(setup) => (setup, None),
+        Err(e) => (Setup::default(), Some(e.to_string())),
+    };
+    let mut needs_restart = false;
+    let mut engine = access.engine();
+    let recovered = match &mut engine {
+        Ok(engine) => engine.recover().map_err(Into::into),
+        Err(_) => Ok(()),
+    };
+    show(
+        &ui,
+        setup,
+        &engine,
+        recovered,
+        store_error.as_deref(),
+        needs_restart,
+        true,
+    );
+    if let Ok(store) = &store {
+        match benchmark::history(store) {
+            Ok(history) => show_history(&ui, setup.preset, history),
+            Err(error) => {
+                let error = format!("Não foi possível ler o histórico do benchmark. {error}");
+                let _ = ui.upgrade_in_event_loop(move |ui| {
+                    ui.global::<Fps2>().set_bench_error(error.into())
+                });
             }
-        });
-    });
-}
-
-/// Abre uma conexão por leitura, para não ficar preso ao serviço com a tela parada.
-async fn read() -> Result<Vec<StatusItem>, ClientError> {
-    let service = ServiceClient::connect().await?;
-    Ok(items(&snapshot::read(&service).await))
-}
-
-fn show(fps: &Fps, result: Result<Vec<StatusItem>, ClientError>) {
-    match result {
-        Ok(items) => {
-            fps.set_items(ModelRc::new(VecModel::from(items)));
-            fps.set_view(FpsView::Ready);
-        }
-        Err(e) if e.is_pipe_not_found() => fps.set_view(FpsView::ServiceMissing),
-        Err(e) => {
-            warn!("leitura do estado falhou: {e}");
-            fps.set_error(e.to_string().into());
-            fps.set_view(FpsView::Failed);
         }
     }
-    fps.set_busy(false);
+    while !stop.load(Ordering::Acquire) {
+        let request = match receive.recv_timeout(Duration::from_millis(500)) {
+            Ok(request) => request,
+            Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Timeout) => {
+                if let Ok(open) = play::cs2_is_open() {
+                    needs_restart &= open;
+                    let _ = ui.upgrade_in_event_loop(move |ui| {
+                        let model = ui.global::<Fps2>();
+                        model.set_cs2_open(open);
+                        if !open {
+                            model.set_needs_restart(false);
+                        }
+                        legacy(&ui);
+                    });
+                }
+                continue;
+            }
+        };
+        if stop.load(Ordering::Acquire) {
+            break;
+        }
+        let mut result = Ok(());
+        match request {
+            Request::Apply | Request::Remove => {
+                let _guard = access.gate.blocking_lock();
+                engine = access.engine();
+                if let Ok(engine) = &mut engine {
+                    let before = restart_status(engine.journal());
+                    result =
+                        apply_or_remove(engine, setup.preset, matches!(request, Request::Apply));
+                    let after = restart_status(engine.journal());
+                    if before.iter().zip(after).any(|(before, after)| {
+                        *before != after && matches!(after, Some(Status::Applied | Status::Undone))
+                    }) {
+                        needs_restart |= play::cs2_is_open().unwrap_or(true);
+                    }
+                }
+            }
+            Request::Preset(_) | Request::FinishSetup => {
+                let new = match request {
+                    Request::Preset(preset) => Setup { preset, ..setup },
+                    _ => Setup {
+                        done: true,
+                        ..setup
+                    },
+                };
+                result = store.as_ref().map_err(|e| anyhow!("{e}")).and_then(|s| {
+                    s.kv_put(NS, "setup", &new)?;
+                    Ok(())
+                });
+                if result.is_ok() {
+                    setup = new;
+                    store_error = None;
+                    if let Ok(store) = &store {
+                        match benchmark::history(store) {
+                            Ok(history) => show_history(&ui, setup.preset, history),
+                            Err(error) => result = Err(error),
+                        }
+                    }
+                }
+            }
+            Request::Workshop => {
+                result = play::open_url(w!("steam://url/CommunityFilePage/3240880604"));
+            }
+            Request::Refresh => {
+                engine = access.engine();
+            }
+            Request::Benchmark(with_booster) => {
+                let _guard = access.gate.blocking_lock();
+                let measured = store
+                    .as_ref()
+                    .map_err(|e| anyhow!("{e}"))
+                    .and_then(|store| {
+                        let engine = access.engine()?;
+                        let args = benchmark_args(engine.journal(), with_booster, setup.preset)?;
+                        engine.verify_applied()?;
+                        let (report, cleanup_error) = benchmark::automatic(&ui, args, cancel)?;
+                        let history = benchmark::record(store, with_booster, setup.preset, report)?;
+                        Ok((history, cleanup_error))
+                    });
+                let succeeded = measured.is_ok();
+                let error = match measured {
+                    Ok((history, cleanup_error)) => {
+                        show_history(&ui, setup.preset, history);
+                        cleanup_error.unwrap_or_default()
+                    }
+                    Err(error) => format!("{error:#}"),
+                };
+                let open = play::cs2_is_open().unwrap_or(true);
+                let _ = ui.upgrade_in_event_loop(move |ui| {
+                    let model = ui.global::<Fps2>();
+                    model.set_bench_phase(FpsBenchPhase::Completed);
+                    model.set_bench_progress(if succeeded { 1.0 } else { 0.0 });
+                    model.set_bench_error(error.into());
+                    model.set_bench_detail(
+                        if open {
+                            "Feche o CS2 para continuar."
+                        } else {
+                            ""
+                        }
+                        .into(),
+                    );
+                });
+            }
+        }
+        show(
+            &ui,
+            setup,
+            &engine,
+            result,
+            store_error.as_deref(),
+            needs_restart,
+            !matches!(request, Request::Refresh),
+        );
+    }
 }
 
-fn items(s: &Snapshot) -> Vec<StatusItem> {
-    vec![
-        item("Processador", &s.cpu, cpu),
-        item("Placa de vídeo", &s.gpu, gpu),
-        item("Plano de energia", &s.power_plan, |guid| {
-            power_plan(guid.as_deref())
-        }),
-        item("Integridade de memória", &s.memory_integrity, |on| {
-            memory_integrity(*on)
-        }),
-        item("Apps em segundo plano", &s.background_apps, background_apps),
-        item("Counter-Strike 2", &s.cs2, |cs2| self::cs2(cs2.as_ref())),
+fn restart_status(journal: &Journal) -> [Option<Status>; 3] {
+    [
+        Operation::GpuPreference,
+        Operation::DpiAwareness,
+        Operation::LaunchArgs,
     ]
+    .map(|op| journal.entry(op).map(|entry| entry.status))
 }
 
-/// Valor em destaque, explicação e tom.
-type Texts = (String, String, Tone);
-
-fn texts(value: impl Into<String>, detail: impl Into<String>, tone: Tone) -> Texts {
-    (value.into(), detail.into(), tone)
-}
-
-fn item<T>(
-    title: &str,
-    reading: &Result<T, ClientError>,
-    describe: impl FnOnce(&T) -> Texts,
-) -> StatusItem {
-    let (value, detail, tone) = match reading {
-        Ok(value) => describe(value),
-        Err(e) => {
-            warn!("{title}: {e}");
-            texts("Não foi possível ler", e.to_string(), Tone::Bad)
-        }
-    };
-    StatusItem {
-        title: title.into(),
-        value: value.into(),
-        detail: detail.into(),
-        tone,
+fn apply_or_remove(engine: &mut Engine, preset: Preset, apply: bool) -> Result<()> {
+    let cs2_open = || play::cs2_is_open().map_err(std::io::Error::other);
+    if !apply {
+        return Ok(engine.remove(&cs2_open)?);
     }
-}
-
-fn cpu(cpu: &CpuStatus) -> Texts {
-    if !cpu.supported {
-        let reason = match (cpu.unsupported_reason.as_deref(), &cpu.other_tool) {
-            (Some("otherTool"), Some(tool)) => format!("O {tool} já controla o undervolt."),
-            (reason, _) => unsupported(reason),
-        };
-        return texts("Undervolt indisponível", reason, Tone::Neutral);
-    }
-    if let Some(running) = test_phase(cpu.phase) {
-        return running;
-    }
-    let Some(profile) = &cpu.profile else {
-        return texts("Sem undervolt", "Nenhum perfil criado.", Tone::Neutral);
-    };
-    let margins = match (profile.applied.iter().min(), profile.applied.iter().max()) {
-        (Some(min), Some(max)) if min == max => format!("Curve Optimizer em {min}."),
-        (Some(min), Some(max)) => format!("Curve Optimizer de {min} a {max}, por núcleo."),
-        _ => String::new(),
-    };
-    match profile.status.as_str() {
-        "active" => texts("Undervolt ativo", margins, Tone::Good),
-        "adjusted" => texts(
-            "Undervolt ativo, reduzido",
-            format!("{margins} O serviço aliviou o ajuste por estabilidade."),
-            Tone::Warn,
-        ),
-        "disabledAfterCrash" => texts(
-            "Undervolt desligado",
-            "O computador travou com ele ativo.",
-            Tone::Warn,
-        ),
-        "disabledAfterErrors" => texts(
-            "Undervolt desligado",
-            "O Windows registrou erros de hardware com ele ativo.",
-            Tone::Warn,
-        ),
-        other => texts("Perfil salvo", format!("Estado: {other}."), Tone::Neutral),
-    }
-}
-
-fn gpu(gpu: &GpuStatus) -> Texts {
-    let name = gpu.name.as_deref().unwrap_or(match gpu.vendor {
-        Some(GpuVendor::Nvidia) => "NVIDIA",
-        Some(GpuVendor::Amd) => "Radeon",
-        None => "",
+    let steam = locate::steam_base_dir().ok();
+    let exe = steam
+        .as_deref()
+        .and_then(|base| locate::cs2_install_dir(base).ok())
+        .map(|install| install.join("game/bin/win64/cs2.exe"))
+        .filter(|exe| exe.is_file())
+        .and_then(|exe| exe.to_str().map(|path| path.replace('/', "\\")));
+    let video = steam.as_deref().and_then(|base| {
+        let account = locate::active_process().ok()?.active_user;
+        (account != 0).then(|| locate::user_cs2_local_cfg_dir(base, account).join("cs2_video.txt"))
     });
-    let with_name = |detail: String| match name {
-        "" => detail,
-        name => format!("{name}. {detail}").trim_end().to_owned(),
-    };
-    if !gpu.supported {
-        let reason = match (&gpu.conflict, gpu.vendor) {
-            (Some(tool), _) => format!("O {tool} já controla a placa."),
-            (None, None) => unsupported(Some("noGpu")),
-            (None, _) => unsupported(gpu.unsupported_reason.as_deref()),
-        };
-        return texts("Undervolt indisponível", with_name(reason), Tone::Neutral);
-    }
-    if let Some((value, detail, tone)) = test_phase(gpu.phase) {
-        return (value, with_name(detail), tone);
-    }
-    match (gpu.applied, gpu.saved) {
-        (Some(applied), _) => texts("Undervolt ativo", with_name(undervolt(applied)), Tone::Good),
-        (None, Some(saved)) => texts(
-            "Undervolt salvo, não aplicado",
-            with_name(undervolt(saved)),
-            Tone::Warn,
-        ),
-        (None, None) => texts("Sem undervolt", with_name(String::new()), Tone::Neutral),
-    }
+    engine.apply(&Inputs {
+        exe: exe.as_deref(),
+        video: video.as_deref(),
+        cs2_open: &cs2_open,
+        physical_cores: boosters::physical_cores(),
+        preset,
+    })?;
+    Ok(())
 }
 
-fn undervolt(undervolt: GpuUndervolt) -> String {
-    let (main, power) = match undervolt {
-        GpuUndervolt::Nvidia {
-            voltage_mv,
-            clock_mhz,
-            power_percent,
-        } => (format!("{clock_mhz} MHz a {voltage_mv} mV"), power_percent),
-        GpuUndervolt::Amd {
-            reduction_mv,
-            power_percent,
-        } => (format!("{} mV a menos", reduction_mv.abs()), power_percent),
-    };
-    match power {
-        Some(percent) => format!("{main}, limite de energia em {percent}%."),
-        None => format!("{main}."),
-    }
-}
-
-/// Texto para um teste que merece destaque; `None` quando não há nada em curso.
-fn test_phase(phase: TestPhase) -> Option<Texts> {
-    match phase {
-        TestPhase::Running => Some(texts(
-            "Teste em andamento",
-            "O ajuste automático está testando a estabilidade.",
-            Tone::Warn,
-        )),
-        TestPhase::Interrupted => Some(texts(
-            "Teste interrompido",
-            "O ajuste automático parou antes do fim.",
-            Tone::Warn,
-        )),
-        TestPhase::AwaitingPerCore => Some(texts(
-            "Teste pausado",
-            "Falta a etapa de ajuste por núcleo.",
-            Tone::Warn,
-        )),
-        // Um teste que falhou não muda o que está aplicado, que é o que o cartão mostra.
-        TestPhase::Idle | TestPhase::Done | TestPhase::Failed | TestPhase::Unknown => None,
-    }
-}
-
-fn unsupported(reason: Option<&str>) -> String {
-    match reason {
-        Some("cpu") => "Este processador não é compatível.".into(),
-        Some("coreMap") => "Não foi possível identificar os núcleos.".into(),
-        Some("driver") => "O driver necessário não está disponível.".into(),
-        Some("rebootRequired") => "É preciso reiniciar o computador.".into(),
-        Some("otherTool" | "conflictingTool") => "Outro programa já controla o ajuste.".into(),
-        Some("updateRequired") => "O serviço instalado é antigo e precisa ser atualizado.".into(),
-        Some("noGpu") => "Nenhuma placa compatível encontrada.".into(),
-        Some("generation") => "Esta geração de placa não é compatível.".into(),
-        Some("curve") => "A curva de tensão da placa não pôde ser lida.".into(),
-        Some("curveModified" | "tuningModified") => {
-            "O ajuste da placa foi alterado por outro programa.".into()
-        }
-        Some(other) => format!("Motivo informado pelo serviço: {other}."),
-        None => "O serviço não informou o motivo.".into(),
-    }
-}
-
-fn power_plan(guid: Option<&str>) -> Texts {
-    let Some(guid) = guid else {
-        return texts("Desconhecido", "", Tone::Neutral);
-    };
-    let known = match guid.trim_matches(['{', '}']).to_ascii_lowercase().as_str() {
-        "381b4222-f694-41f0-9685-ff5bb260df2e" => "Equilibrado",
-        "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c" => "Alto desempenho",
-        "a1841308-3541-4fab-bc81-f71556f20b4a" => "Economia de energia",
-        "e9a42b02-d5df-448d-aa00-03f14749eb61" => "Desempenho máximo",
-        _ => {
-            return match custom_plan_name(guid) {
-                Some(name) => texts(name, "Plano personalizado.", Tone::Neutral),
-                None => texts("Personalizado", guid, Tone::Neutral),
-            };
-        }
-    };
-    texts(known, "", Tone::Neutral)
-}
-
-/// Nome que o Windows guarda para um plano criado pelo usuário ou por outro programa.
-fn custom_plan_name(guid: &str) -> Option<String> {
-    let guid = guid.trim_matches(['{', '}']);
-    let name = LOCAL_MACHINE
-        .open(format!(
-            r"SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\{guid}"
-        ))
-        .and_then(|key| key.get_string("FriendlyName"))
-        .ok()?;
-    plan_label(&name)
-}
-
-/// Planos com nome traduzível vêm como `@arquivo.dll,-código,Nome`.
-fn plan_label(name: &str) -> Option<String> {
-    let label = match name.strip_prefix('@') {
-        Some(resource) => resource.splitn(3, ',').nth(2)?,
-        None => name,
-    };
-    Some(label.trim().to_owned()).filter(|label| !label.is_empty())
-}
-
-fn memory_integrity(on: bool) -> Texts {
-    if on {
-        texts(
-            "Ativada",
-            "Protege o Windows, mas pode custar alguns FPS.",
-            Tone::Neutral,
-        )
+fn benchmark_args(journal: &Journal, with_booster: bool, preset: Preset) -> Result<Vec<String>> {
+    let entries = Operation::ALL.map(|op| journal.entry(op));
+    let active = entries.iter().flatten().any(|entry| entry.holds_change());
+    if with_booster {
+        ensure!(
+            entries
+                .iter()
+                .flatten()
+                .any(|entry| entry.status == Status::Applied)
+                && !entries.iter().flatten().any(|entry| matches!(
+                    entry.status,
+                    Status::Failed | Status::Pending
+                ) || entry.holds_change()
+                    && entry.status != Status::Applied),
+            "Aplique os boosters antes do benchmark com booster."
+        );
+        ensure!(
+            journal.applied_preset() == Some(preset),
+            "Aplique o preset selecionado antes de medir."
+        );
+        Ok(journal.launch_args())
     } else {
-        texts(
-            "Desativada",
-            "Favorece o FPS, mas deixa o Windows menos protegido.",
-            Tone::Warn,
-        )
+        ensure!(
+            !active,
+            "Remova os boosters antes do benchmark sem booster."
+        );
+        Ok(Vec::new())
     }
 }
 
-fn background_apps(state: &BackgroundAppsState) -> Texts {
-    let (value, detail, tone) = match state.phase {
-        BackgroundAppsPhase::Off => ("Desligado", "Os apps usam todos os núcleos.", Tone::Neutral),
-        BackgroundAppsPhase::Waiting => ("Ligado", "Esperando o CS2 abrir.", Tone::Neutral),
-        BackgroundAppsPhase::Active => {
-            let detail = format!(
-                "{} processos afastados dos núcleos do jogo.",
-                state.active_processes
-            );
-            return texts("Ativo", detail, Tone::Good);
+#[derive(Clone)]
+struct OperationView {
+    name: &'static str,
+    detail: &'static str,
+    status: Option<Status>,
+    active: bool,
+    reason: String,
+}
+
+fn operations(engine: &Result<Engine>) -> [OperationView; 4] {
+    Operation::ALL.map(|op| {
+        let (name, detail) = match op {
+            Operation::GpuPreference => {
+                ("Preferência de GPU", "GPU de alto desempenho para o CS2.")
+            }
+            Operation::DpiAwareness => (
+                "Compatibilidade de DPI",
+                "Configuração de DPI do executável do CS2.",
+            ),
+            Operation::VideoConfig => (
+                "Vídeo do CS2",
+                "Chaves de vídeo existentes na conta ativa da Steam.",
+            ),
+            Operation::LaunchArgs => (
+                "Threads do CS2",
+                "Argumento usado no lançamento pelo VeloCS.",
+            ),
+        };
+        let entry = engine
+            .as_ref()
+            .ok()
+            .and_then(|engine| engine.journal().entry(op));
+        OperationView {
+            name,
+            detail,
+            status: entry.map(|entry| entry.status),
+            active: entry.is_some_and(Entry::holds_change),
+            reason: entry.map_or_else(String::new, |entry| entry.reason.clone()),
         }
-        BackgroundAppsPhase::Paused => ("Pausado", "", Tone::Neutral),
-        BackgroundAppsPhase::NoSpareCores => (
-            "Indisponível",
-            "O processador tem poucos núcleos para separar os apps do jogo.",
-            Tone::Neutral,
-        ),
-        BackgroundAppsPhase::Unavailable => ("Indisponível", "", Tone::Neutral),
-        BackgroundAppsPhase::RestorePending => (
-            "Restaurando",
-            "Falta devolver os núcleos a alguns apps.",
-            Tone::Warn,
-        ),
-        BackgroundAppsPhase::Unknown => ("Desconhecido", "", Tone::Neutral),
+    })
+}
+
+fn group_status(group: &[OperationView], error: bool) -> FpsStatus {
+    if error || group.iter().any(|op| op.status == Some(Status::Failed)) {
+        FpsStatus::Error
+    } else if group.iter().all(|op| op.status == Some(Status::Applied)) {
+        FpsStatus::On
+    } else if group.iter().any(|op| op.active) {
+        FpsStatus::Partial
+    } else {
+        FpsStatus::Off
+    }
+}
+
+fn show(
+    ui: &Weak<MainWindow>,
+    setup: Setup,
+    engine: &Result<Engine>,
+    result: Result<()>,
+    store_error: Option<&str>,
+    needs_restart: bool,
+    release: bool,
+) {
+    let error = result
+        .as_ref()
+        .err()
+        .or_else(|| engine.as_ref().err())
+        .map(|error| format!("{error:#}"))
+        .or_else(|| store_error.map(str::to_owned))
+        .unwrap_or_default();
+    let ops = operations(engine);
+    let engine_error = engine.is_err()
+        || result.is_err() && ops.iter().any(|op| op.status == Some(Status::Pending));
+    let cs2_open = play::cs2_is_open().ok();
+    let _ = ui.upgrade_in_event_loop(move |ui| {
+        let model = ui.global::<Fps2>();
+        model.set_preset(preset_to_ui(setup.preset));
+        model.set_setup_done(setup.done);
+        model.set_system_status(group_status(&ops[..2], engine_error));
+        let cs2_group = if setup.preset == Preset::Balanced
+            && !ops[2].active
+            && matches!(ops[2].status, None | Some(Status::Skipped | Status::Undone))
+        {
+            &ops[3..]
+        } else {
+            &ops[2..]
+        };
+        model.set_cs2_status(group_status(cs2_group, engine_error));
+        model.set_operations(ModelRc::new(slint::VecModel::from(
+            ops.map(operation_to_ui).to_vec(),
+        )));
+        if let Some(open) = cs2_open {
+            model.set_cs2_open(open);
+            model.set_needs_restart(needs_restart && open);
+        }
+        model.set_error(error.into());
+        if release {
+            model.set_busy(false);
+        }
+        legacy(&ui);
+    });
+}
+
+fn operation_to_ui(op: OperationView) -> FpsOperation {
+    FpsOperation {
+        name: op.name.into(),
+        detail: op.detail.into(),
+        status: match op.status {
+            None => FpsOperationStatus::Idle,
+            Some(Status::Pending) => FpsOperationStatus::Pending,
+            Some(Status::Applied) => FpsOperationStatus::Applied,
+            Some(Status::Skipped) => FpsOperationStatus::Skipped,
+            Some(Status::Failed) => FpsOperationStatus::Failed,
+            Some(Status::Undone) => FpsOperationStatus::Undone,
+        },
+        reason: op.reason.into(),
+    }
+}
+
+fn legacy(ui: &MainWindow) {
+    let fps = ui.global::<Fps>();
+    let model = ui.global::<Fps2>();
+    fps.set_busy(model.get_busy());
+    let error = model.get_error();
+    if !error.is_empty() {
+        fps.set_error(error);
+        fps.set_view(FpsView::Failed);
+        return;
+    }
+    let item = |title: &str, status| {
+        let (value, tone) = match status {
+            FpsStatus::Off => ("Desligado", Tone::Neutral),
+            FpsStatus::On => ("Ligado", Tone::Good),
+            FpsStatus::Partial => ("Parcial", Tone::Warn),
+            FpsStatus::Error => ("Erro", Tone::Bad),
+        };
+        StatusItem {
+            title: title.into(),
+            value: value.into(),
+            detail: "".into(),
+            tone,
+        }
     };
-    texts(value, detail, tone)
+    fps.set_items(ModelRc::new(slint::VecModel::from(vec![
+        item("Sistema", model.get_system_status()),
+        item("Counter-Strike 2", model.get_cs2_status()),
+        StatusItem {
+            title: "Apps em segundo plano".into(),
+            value: model.get_background_apps_status(),
+            detail: "".into(),
+            tone: Tone::Neutral,
+        },
+    ])));
+    fps.set_view(FpsView::Ready);
 }
 
-fn cs2(cs2: Option<&Cs2>) -> Texts {
-    match cs2 {
-        None => texts("Fechado", "", Tone::Neutral),
-        Some(Cs2 { affinity: None }) => texts("Aberto", "", Tone::Good),
-        Some(Cs2 {
-            affinity: Some(mask),
-        }) => texts(
-            "Aberto",
-            match mask.count_ones() {
-                1 => "Usa 1 processador lógico.".into(),
-                n => format!("Usa {n} processadores lógicos."),
-            },
-            Tone::Good,
-        ),
+fn show_history(ui: &Weak<MainWindow>, preset: Preset, history: Vec<HistoryEntry>) {
+    let _ = ui.upgrade_in_event_loop(move |ui| {
+        benchmark::show_history(&ui.global::<Fps2>(), preset, &history);
+    });
+}
+
+pub(crate) fn preset_to_ui(preset: Preset) -> FpsPreset {
+    match preset {
+        Preset::Balanced => FpsPreset::Balanced,
+        Preset::Performance => FpsPreset::Performance,
+        Preset::Competitive => FpsPreset::Competitive,
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use csclient_native::snapshot::CpuProfile;
-
-    use super::*;
-
-    fn cpu_status() -> CpuStatus {
-        CpuStatus {
-            supported: true,
-            unsupported_reason: None,
-            other_tool: None,
-            phase: TestPhase::Idle,
-            profile: None,
-        }
-    }
-
-    fn gpu_status() -> GpuStatus {
-        GpuStatus {
-            vendor: Some(GpuVendor::Nvidia),
-            name: Some("RTX 4070".into()),
-            supported: true,
-            unsupported_reason: None,
-            conflict: None,
-            phase: TestPhase::Idle,
-            applied: None,
-            saved: None,
-        }
-    }
-
-    #[test]
-    fn one_failed_reading_does_not_hide_the_others() {
-        let snapshot = Snapshot {
-            cs2: Ok(None),
-            cpu: Err(ClientError::NotConnected),
-            gpu: Ok(gpu_status()),
-            power_plan: Ok(None),
-            memory_integrity: Ok(true),
-            background_apps: Err(ClientError::ConnectionLost),
-        };
-        let items = items(&snapshot);
-        assert_eq!(items.len(), 6);
-        let failed: Vec<_> = items.iter().filter(|i| i.tone == Tone::Bad).collect();
-        assert_eq!(failed.len(), 2);
-        assert!(failed.iter().all(|i| !i.detail.is_empty()));
-        assert_eq!(items[3].value, "Ativada");
-    }
-
-    #[test]
-    fn describes_the_cpu_profile() {
-        let with = |status: &str, applied: &[i32]| {
-            cpu(&CpuStatus {
-                profile: Some(CpuProfile {
-                    status: status.into(),
-                    applied: applied.into(),
-                }),
-                ..cpu_status()
-            })
-        };
-        assert_eq!(cpu(&cpu_status()).0, "Sem undervolt");
-        assert_eq!(
-            with("active", &[-30, -20, -25]).1,
-            "Curve Optimizer de -30 a -20, por núcleo."
-        );
-        assert_eq!(with("active", &[-20, -20]).1, "Curve Optimizer em -20.");
-        assert_eq!(with("disabledAfterCrash", &[-20]).2, Tone::Warn);
-        // Estado que esta versão não conhece não pode virar "ativo".
-        assert_eq!(with("novo", &[-20]).2, Tone::Neutral);
-    }
-
-    #[test]
-    fn a_running_test_comes_before_the_profile() {
-        let status = CpuStatus {
-            phase: TestPhase::Running,
-            ..cpu_status()
-        };
-        assert_eq!(cpu(&status).0, "Teste em andamento");
-    }
-
-    #[test]
-    fn explains_unsupported_hardware() {
-        let status = CpuStatus {
-            supported: false,
-            unsupported_reason: Some("otherTool".into()),
-            other_tool: Some("Ryzen Master".into()),
-            ..cpu_status()
-        };
-        assert_eq!(cpu(&status).1, "O Ryzen Master já controla o undervolt.");
-
-        let none = GpuStatus {
-            vendor: None,
-            name: None,
-            supported: false,
-            ..gpu_status()
-        };
-        assert_eq!(gpu(&none).1, "Nenhuma placa compatível encontrada.");
-    }
-
-    #[test]
-    fn tells_applied_from_saved_gpu_undervolt() {
-        let undervolt = GpuUndervolt::Nvidia {
-            voltage_mv: 900,
-            clock_mhz: 2700,
-            power_percent: Some(90),
-        };
-        let applied = gpu(&GpuStatus {
-            applied: Some(undervolt),
-            saved: Some(undervolt),
-            ..gpu_status()
-        });
-        assert_eq!(applied.0, "Undervolt ativo");
-        assert_eq!(
-            applied.1,
-            "RTX 4070. 2700 MHz a 900 mV, limite de energia em 90%."
-        );
-        let saved = gpu(&GpuStatus {
-            saved: Some(undervolt),
-            ..gpu_status()
-        });
-        assert_eq!(saved.2, Tone::Warn);
-        assert_eq!(gpu(&gpu_status()).1, "RTX 4070.");
-    }
-
-    #[test]
-    fn recognizes_power_plans_in_any_guid_form() {
-        assert_eq!(
-            power_plan(Some("{8C5E7FDA-E8BF-4A96-9A85-A6E23A8C635C}")).0,
-            "Alto desempenho"
-        );
-        assert_eq!(power_plan(Some("1234")).0, "Personalizado");
-    }
-
-    #[test]
-    fn extracts_the_power_plan_name() {
-        assert_eq!(
-            plan_label("Meu plano, rápido").as_deref(),
-            Some("Meu plano, rápido")
-        );
-        assert_eq!(
-            plan_label("@%SystemRoot%\\system32\\powrprof.dll,-15,Balanced").as_deref(),
-            Some("Balanced")
-        );
-        assert_eq!(plan_label("@powrprof.dll,-15"), None);
-        assert_eq!(plan_label(" "), None);
+fn preset_from_ui(preset: FpsPreset) -> Preset {
+    match preset {
+        FpsPreset::Balanced => Preset::Balanced,
+        FpsPreset::Performance => Preset::Performance,
+        FpsPreset::Competitive => Preset::Competitive,
     }
 }

@@ -1,0 +1,60 @@
+export enum FpsPreset { balanced, performance, competitive }
+export enum FpsStatus { off, on, partial, error }
+export enum FpsOperationStatus { idle, pending, applied, skipped, failed, undone }
+export enum FpsBenchPhase { idle, opening, loading-map, waiting-for-start, measuring, completed }
+
+export struct FpsOperation {
+    name: string,
+    detail: string,
+    status: FpsOperationStatus,
+    reason: string,
+}
+
+export struct FpsHistoryItem {
+    with-booster: bool,
+    preset: FpsPreset,
+    date: string,
+    average: float,
+    low: float,
+}
+
+export struct FpsComparison {
+    valid: bool,
+    before-average: string,
+    after-average: string,
+    before-low: string,
+    after-low: string,
+    average-gain: string,
+    low-gain: string,
+    worse: bool,
+}
+
+export global Fps2 {
+    in property <FpsPreset> preset;
+    in property <bool> setup-done;
+    in property <FpsStatus> system-status;
+    in property <FpsStatus> cs2-status;
+    in property <[FpsOperation]> operations;
+    in property <bool> busy;
+    in property <string> error;
+    in property <bool> needs-restart;
+    in property <string> background-apps-status: "Indisponível nesta versão.";
+    in property <string> last-average;
+    in property <string> last-low;
+    in property <[FpsHistoryItem]> history;
+    in property <FpsComparison> comparison;
+    in property <FpsBenchPhase> bench-phase;
+    in property <float> bench-progress;
+    in property <string> bench-error;
+    in property <string> bench-detail;
+    in property <bool> cs2-open;
+
+    callback set-preset(FpsPreset);
+    callback apply();
+    callback remove();
+    callback start-benchmark(bool);
+    callback cancel-benchmark();
+    callback open-workshop-map();
+    callback finish-setup();
+}
+
