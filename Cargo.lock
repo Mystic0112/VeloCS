@@ -901,13 +901,16 @@ name = "csclient-app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "clipboard-win",
  "csclient-core",
  "csclient-native",
  "csclient-steam",
+ "csclient-store",
  "raw-window-handle",
  "serde_json",
  "slint",
  "slint-build",
+ "tempfile",
  "tokio",
  "tracing",
  "windows",

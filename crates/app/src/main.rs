@@ -3,7 +3,10 @@
 mod benchmark;
 mod fps;
 mod instance;
+mod play;
+mod prefs;
 mod screens;
+mod search;
 mod window;
 
 use std::env;
@@ -66,6 +69,9 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
 
     benchmark::connect(&ui);
     fps::connect(&ui, runtime.handle().clone());
+    prefs::connect(&ui, build, paths);
+    play::connect(&ui, runtime.handle());
+    search::connect(&ui);
 
     navigate(&ui, &launch);
     ui.show()?;

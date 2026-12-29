@@ -5,5 +5,6 @@ pub mod cfg;
 mod fsio;
 pub mod launch;
 pub mod locate;
+pub mod play;
 pub mod range;
 pub mod vdf;

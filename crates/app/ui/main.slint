@@ -4,8 +4,12 @@ import { Sidebar } from "sidebar.slint";
 import { Tone } from "components.slint";
 import { Benchmark } from "benchmark.slint";
 import { Fps, FpsScreen, FpsView, StatusItem } from "fps.slint";
+import { GameMode, Settings, WindowsStartup } from "settings_model.slint";
+import { Play, PlayState } from "play_model.slint";
+import { Search, SearchResult } from "search_model.slint";
 
 export { Backend, Benchmark, Fps, FpsView, Nav, Screen, ScreenInfo, StatusItem, Tone }
+export { GameMode, Play, PlayState, Search, SearchResult, Settings, WindowsStartup }
 
 component Line inherits HorizontalLayout {
     in property <string> label;
