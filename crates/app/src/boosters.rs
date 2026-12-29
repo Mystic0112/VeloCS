@@ -162,9 +162,11 @@ mod tests {
                 "status": "Pending",
                 "reason": "",
                 "change": {
-                    "target": { "VideoConfig": video },
-                    "original": original.as_slice(),
-                    "written": written.as_slice(),
+                    "target": { "VideoConfig": {
+                        "path": video,
+                        "preset": "Performance",
+                        "keys": [{"key": "setting.msaa_samples", "original": "4", "written": "1"}],
+                    }},
                     "undoing": false,
                 },
             }],

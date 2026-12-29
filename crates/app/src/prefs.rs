@@ -2,6 +2,7 @@ use std::{env, io, path::Path, rc::Rc};
 
 use anyhow::{Context, Result, ensure};
 use csclient_core::{build_info::BuildInfo, paths::AppPaths};
+use csclient_steam::registry::is_missing;
 use csclient_store::{STORE_FILE, Store};
 use slint::ComponentHandle;
 use windows_registry::{CURRENT_USER, Key};
@@ -148,17 +149,15 @@ fn report(settings: &Settings<'_>, result: Result<()>) {
 }
 
 fn read_startup(root: &Key, path: &str) -> io::Result<WindowsStartup> {
-    match root.open(path).and_then(|key| key.get_string(VALUE)) {
+    match root
+        .open(path)
+        .and_then(|key| key.get_string(VALUE))
+        .map_err(io::Error::from)
+    {
         Ok(command) if command.trim_end().ends_with(MINIMIZED) => Ok(WindowsStartup::Minimized),
         Ok(_) => Ok(WindowsStartup::Open),
-        Err(error) => {
-            let error = io::Error::from(error);
-            if error.kind() == io::ErrorKind::NotFound {
-                Ok(WindowsStartup::Off)
-            } else {
-                Err(error)
-            }
-        }
+        Err(error) if is_missing(&error) => Ok(WindowsStartup::Off),
+        Err(error) => Err(error),
     }
 }
 
@@ -168,7 +167,7 @@ fn write_startup(root: &Key, path: &str, exe: &Path, mode: WindowsStartup) -> io
         Some(command) => key.set_string(VALUE, &command)?,
         None => match key.remove_value(VALUE).map_err(io::Error::from) {
             Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) if is_missing(&error) => {}
             Err(error) => return Err(error),
         },
     }

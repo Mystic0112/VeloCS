@@ -6,7 +6,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use windows_registry::CURRENT_USER;
 
-use crate::{fsio, vdf};
+use crate::{fsio, registry::is_missing, vdf};
 
 const GPU_KEY: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
 const DPI_KEY: &str = r"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
@@ -60,7 +60,11 @@ pub enum Status {
 enum Target {
     GpuPreference(String),
     DpiAwareness(String),
-    VideoConfig(PathBuf),
+    VideoConfig {
+        path: PathBuf,
+        preset: Preset,
+        keys: Vec<VideoKey>,
+    },
     LaunchArgs(u32),
 }
 
@@ -69,17 +73,27 @@ impl Target {
         match self {
             Self::GpuPreference(_) => Operation::GpuPreference,
             Self::DpiAwareness(_) => Operation::DpiAwareness,
-            Self::VideoConfig(_) => Operation::VideoConfig,
+            Self::VideoConfig { .. } => Operation::VideoConfig,
             Self::LaunchArgs(_) => Operation::LaunchArgs,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VideoKey {
+    key: String,
+    original: String,
+    written: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Change {
     target: Target,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     original: Option<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     written: Vec<u8>,
     undoing: bool,
 }
@@ -135,9 +149,18 @@ impl Journal {
                             Target::LaunchArgs(n) => {
                                 *n > 1 && change.original.is_none() && change.written.is_empty()
                             }
-                            Target::VideoConfig(path) => {
+                            Target::VideoConfig { path, preset, keys } => {
                                 path.file_name().is_some_and(|name| name == "cs2_video.txt")
-                                    && change.original.is_some()
+                                    && change.original.is_none()
+                                    && change.written.is_empty()
+                                    && !keys.is_empty()
+                                    && keys.iter().enumerate().all(|(i, key)| {
+                                        key.original != key.written
+                                            && preset
+                                                .video()
+                                                .contains(&(key.key.as_str(), key.written.as_str()))
+                                            && keys[..i].iter().all(|old| old.key != key.key)
+                                    })
                             }
                             Target::GpuPreference(name) | Target::DpiAwareness(name) => {
                                 !name.is_empty() && decode_string(&change.written).is_ok()
@@ -221,10 +244,22 @@ impl Engine {
 
     pub fn verify_applied(&self) -> io::Result<()> {
         for entry in &self.journal.entries {
-            if let Some(change) = &entry.change
-                && entry.status == Status::Applied
-                && !matches!(change.target, Target::LaunchArgs(_))
-                && self.read(&change.target)?.as_deref() != Some(&change.written)
+            let Some(change) = &entry.change else {
+                continue;
+            };
+            if entry.status != Status::Applied {
+                continue;
+            }
+            if let Target::VideoConfig { path, keys, .. } = &change.target {
+                let current = read_video(path)?;
+                let changed = video_keys_where(keys, |key| {
+                    video_value(current.as_ref(), key) != Some(&key.written)
+                });
+                if !changed.is_empty() {
+                    return Err(video_conflict(&changed));
+                }
+            } else if !matches!(change.target, Target::LaunchArgs(_))
+                && self.read_registry(&change.target)?.as_deref() != Some(&change.written)
             {
                 return Err(io::Error::other(
                     "Um ajuste do FPS+ foi alterado fora do VeloCS.",
@@ -280,6 +315,53 @@ impl Engine {
                 continue;
             }
             let change = entry.change.as_ref().expect("pendência sem captura");
+            if let Target::VideoConfig { path, preset, keys } = &change.target {
+                let current = match read_video(path) {
+                    Ok(current) => current,
+                    Err(error) => {
+                        self.finish(index, Status::Failed, &error.to_string(), true)?;
+                        continue;
+                    }
+                };
+                let value = |key: &VideoKey| video_value(current.as_ref(), key);
+                let changed = video_keys_where(keys, |key| {
+                    value(key) != Some(&key.written)
+                        && (!change.undoing || value(key) != Some(&key.original))
+                });
+                let (status, reason, keep) =
+                    if keys.iter().all(|key| value(key) == Some(&key.written)) {
+                        (Status::Applied, String::new(), true)
+                    } else if keys.iter().all(|key| value(key) == Some(&key.original)) {
+                        if change.undoing {
+                            (Status::Undone, String::new(), false)
+                        } else {
+                            (
+                                Status::Failed,
+                                "A aplicação foi interrompida antes da escrita.".into(),
+                                false,
+                            )
+                        }
+                    } else if changed.is_empty() {
+                        (
+                            Status::Failed,
+                            "A restauração do vídeo foi interrompida.".into(),
+                            true,
+                        )
+                    } else {
+                        (Status::Failed, video_conflict(&changed).to_string(), true)
+                    };
+                if change.undoing && status == Status::Failed {
+                    let remaining = keys
+                        .iter()
+                        .filter(|key| value(key) != Some(&key.original))
+                        .cloned()
+                        .collect();
+                    self.record(video_undo_conflict(path, *preset, remaining, reason))?;
+                } else {
+                    self.finish(index, status, &reason, keep)?;
+                }
+                continue;
+            }
             let (status, reason, keep) = if matches!(change.target, Target::LaunchArgs(_)) {
                 // Para argumentos de lançamento, o diário é o estado real.
                 if change.undoing {
@@ -292,7 +374,7 @@ impl Engine {
                     )
                 }
             } else {
-                let current = self.read(&change.target)?;
+                let current = self.read_registry(&change.target)?;
                 if current.as_deref() == Some(change.written.as_slice()) {
                     (Status::Applied, "", true)
                 } else if current == change.original {
@@ -336,11 +418,8 @@ impl Engine {
                 let entry = self.journal.entry(operation).expect("operação ativa");
                 if operation == Operation::VideoConfig {
                     let change = entry.change.as_ref().expect("captura verificada");
-                    let same_video = matches!(&change.target, Target::VideoConfig(path)
-                        if Some(path.as_path()) == inputs.video);
-                    let same_preset = same_video
-                        && !inputs.preset.video().is_empty()
-                        && video_bytes(&change.written, inputs.preset)? == change.written;
+                    let same_preset = matches!(&change.target, Target::VideoConfig { path, preset, .. }
+                        if Some(path.as_path()) == inputs.video && *preset == inputs.preset);
                     if !same_preset {
                         self.remove_one(operation, inputs.cs2_open)?;
                         if self
@@ -376,15 +455,16 @@ impl Engine {
                     .change
                     .as_ref()
                     .expect("captura verificada");
-                let result = if matches!(change.target, Target::LaunchArgs(_)) {
-                    Ok(())
-                } else {
-                    self.replace(
+                let result = match &change.target {
+                    Target::LaunchArgs(_) => Ok(()),
+                    Target::VideoConfig { path, keys, .. } => {
+                        replace_video(path, keys, false, inputs.cs2_open).map(drop)
+                    }
+                    _ => self.replace_registry(
                         &change.target,
                         change.original.as_deref(),
                         Some(&change.written),
-                        inputs.cs2_open,
-                    )
+                    ),
                 };
                 match result {
                     Ok(()) => self.finish(index, Status::Applied, "", true)?,
@@ -409,7 +489,37 @@ impl Engine {
             return Ok(true);
         }
         let index = self.index(operation);
-        match self.read(&change.target) {
+        if let Target::VideoConfig { path, keys, .. } = &change.target {
+            match read_video(path) {
+                Ok(current) => {
+                    let value = |key: &VideoKey| video_value(current.as_ref(), key);
+                    if keys.iter().all(|key| value(key) == Some(&key.written)) {
+                        if entry.status != Status::Applied {
+                            self.finish(index, Status::Applied, "", true)?;
+                        }
+                    } else if entry.status == Status::Failed
+                        && keys.iter().all(|key| value(key) == Some(&key.original))
+                    {
+                        self.finish(index, Status::Undone, "", false)?;
+                        return Ok(false);
+                    } else {
+                        let changed = video_keys_where(keys, |key| {
+                            value(key) != Some(&key.written)
+                                && (!change.undoing || value(key) != Some(&key.original))
+                        });
+                        let reason = if changed.is_empty() {
+                            "A restauração do vídeo foi interrompida.".into()
+                        } else {
+                            video_conflict(&changed).to_string()
+                        };
+                        self.finish(index, Status::Failed, &reason, true)?;
+                    }
+                }
+                Err(error) => self.finish(index, Status::Failed, &error.to_string(), true)?,
+            }
+            return Ok(true);
+        }
+        match self.read_registry(&change.target) {
             Ok(current) if current.as_deref() == Some(&change.written) => {
                 if entry.status != Status::Applied {
                     self.finish(index, Status::Applied, "", true)?;
@@ -493,9 +603,11 @@ impl Engine {
                 true,
             );
         }
-        let launch = matches!(change.target, Target::LaunchArgs(_));
-        if !launch {
-            match self.read(&change.target) {
+        if matches!(
+            change.target,
+            Target::GpuPreference(_) | Target::DpiAwareness(_)
+        ) {
+            match self.read_registry(&change.target) {
                 Ok(current) if current == change.original => {
                     return self.finish(
                         index,
@@ -518,28 +630,41 @@ impl Engine {
         }
         let entry = &mut self.journal.entries[index];
         let change = entry.change.as_mut().expect("captura verificada");
-        change.undoing = true;
+        let was_undoing = std::mem::replace(&mut change.undoing, true);
         if let Err(error) = self.finish(index, Status::Pending, "", true) {
             self.journal.entries[index]
                 .change
                 .as_mut()
                 .expect("captura verificada")
-                .undoing = false;
+                .undoing = was_undoing;
             return Err(error);
         }
         let change = self.journal.entries[index]
             .change
             .as_ref()
             .expect("captura verificada");
-        let result = if launch {
-            Ok(())
-        } else {
-            self.replace(
+        let result = match &change.target {
+            Target::LaunchArgs(_) => Ok(()),
+            Target::VideoConfig { path, preset, keys } => {
+                match replace_video(path, keys, true, cs2_open) {
+                    Ok(changed) if changed.is_empty() => Ok(()),
+                    Ok(changed) => {
+                        let reason = video_conflict(&changed).to_string();
+                        let remaining = keys
+                            .iter()
+                            .filter(|key| changed.contains(&key.key.as_str()))
+                            .cloned()
+                            .collect();
+                        return self.record(video_undo_conflict(path, *preset, remaining, reason));
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+            _ => self.replace_registry(
                 &change.target,
                 Some(&change.written),
                 change.original.as_deref(),
-                cs2_open,
-            )
+            ),
         };
         match result {
             Ok(()) => self.finish(index, Status::Undone, "", false),
@@ -586,7 +711,23 @@ impl Engine {
                     }
                     Err(e) => return Err(e),
                 }
-                Target::VideoConfig(path.into())
+                let Some(video) = read_video(path)? else {
+                    return Ok(Err("Arquivo de vídeo não encontrado."));
+                };
+                let keys = capture_video_keys(&video, inputs.preset);
+                if keys.is_empty() {
+                    return Ok(Err("Nenhum valor precisa ser alterado."));
+                }
+                return Ok(Ok(Change {
+                    target: Target::VideoConfig {
+                        path: path.into(),
+                        preset: inputs.preset,
+                        keys,
+                    },
+                    original: None,
+                    written: Vec::new(),
+                    undoing: false,
+                }));
             }
             Operation::LaunchArgs => {
                 let Some(threads) = inputs
@@ -600,7 +741,11 @@ impl Engine {
             }
         };
 
-        let original = self.read(&target)?;
+        let original = if matches!(target, Target::LaunchArgs(_)) {
+            None
+        } else {
+            self.read_registry(&target)?
+        };
         let written = match &target {
             Target::GpuPreference(_) => encode_string(&gpu_string(
                 &original
@@ -620,12 +765,7 @@ impl Engine {
                 };
                 encode_string(&new)
             }
-            Target::VideoConfig(_) => {
-                let Some(old) = &original else {
-                    return Ok(Err("Arquivo de vídeo não encontrado."));
-                };
-                video_bytes(old, inputs.preset)?
-            }
+            Target::VideoConfig { .. } => unreachable!("vídeo já capturado"),
             Target::LaunchArgs(_) => Vec::new(),
         };
         if original.as_deref() == Some(&written) {
@@ -647,70 +787,52 @@ impl Engine {
         }
     }
 
-    fn read(&self, target: &Target) -> io::Result<Option<Vec<u8>>> {
-        match target {
-            Target::VideoConfig(path) => fsio::read_optional(path),
-            Target::LaunchArgs(_) => Ok(None),
-            _ => {
-                let (key, name) = self.registry_target(target);
-                match CURRENT_USER
-                    .open(key)
-                    .and_then(|key| key.get_value(name))
-                    .map_err(io::Error::from)
-                {
-                    Ok(value) if value.ty() == windows_registry::Type::String => {
-                        decode_string(value.as_ref())?;
-                        Ok(Some(value.as_ref().to_vec()))
-                    }
-                    Ok(_) => Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "O valor do Registro não é REG_SZ.",
-                    )),
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-                    Err(e) => Err(e),
-                }
+    fn read_registry(&self, target: &Target) -> io::Result<Option<Vec<u8>>> {
+        let (key, name) = self.registry_target(target);
+        match CURRENT_USER
+            .open(key)
+            .and_then(|key| key.get_value(name))
+            .map_err(io::Error::from)
+        {
+            Ok(value) if value.ty() == windows_registry::Type::String => {
+                decode_string(value.as_ref())?;
+                Ok(Some(value.as_ref().to_vec()))
             }
+            Ok(_) => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "O valor do Registro não é REG_SZ.",
+            )),
+            Err(e) if is_missing(&e) => Ok(None),
+            Err(e) => Err(e),
         }
     }
 
-    fn replace(
+    fn replace_registry(
         &self,
         target: &Target,
         expected: Option<&[u8]>,
         value: Option<&[u8]>,
-        cs2_open: &dyn Fn() -> io::Result<bool>,
     ) -> io::Result<()> {
-        if self.read(target)?.as_deref() != expected {
+        if self.read_registry(target)?.as_deref() != expected {
             return Err(io::Error::other("O valor foi alterado fora do VeloCS."));
         }
-        match target {
-            Target::VideoConfig(path) => {
-                if cs2_open()? {
-                    return Err(io::Error::new(
-                        io::ErrorKind::WouldBlock,
-                        "Feche o CS2 para alterar o vídeo.",
-                    ));
-                }
-                if fs::metadata(path)?.permissions().readonly() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::WouldBlock,
-                        "O arquivo de vídeo é somente leitura.",
-                    ));
-                }
-                fsio::write_atomic(path, value.expect("vídeo existente"))
-            }
-            Target::LaunchArgs(_) => unreachable!("argumentos ficam no diário"),
-            _ => {
-                let (key, name) = self.registry_target(target);
-                match value {
-                    Some(bytes) => CURRENT_USER
-                        .create(key)?
-                        .set_string(name, &decode_string(bytes)?)?,
-                    None => CURRENT_USER.create(key)?.remove_value(name)?,
-                }
-                Ok(())
+        let (key, name) = self.registry_target(target);
+        if let Some(bytes) = value {
+            CURRENT_USER
+                .create(key)?
+                .set_string(name, &decode_string(bytes)?)?;
+        } else {
+            match CURRENT_USER
+                .create(key)
+                .and_then(|key| key.remove_value(name))
+                .map_err(io::Error::from)
+            {
+                Ok(()) => {}
+                Err(error) if is_missing(&error) => {}
+                Err(error) => return Err(error),
             }
         }
+        Ok(())
     }
 }
 
@@ -794,16 +916,114 @@ fn dpi_string(old: &str) -> Option<String> {
     })
 }
 
-fn video_bytes(original: &[u8], preset: Preset) -> io::Result<Vec<u8>> {
-    let video = vdf::parse_bytes(original).map_err(io::Error::other)?;
-    let mut updated = original.to_vec();
-    for &(key, value) in preset.video() {
-        let path = ["video.cfg", key];
-        if video.get_str(&path).is_some_and(|old| old != value) {
-            updated = vdf::set_string(&updated, &path, value).map_err(io::Error::other)?;
+fn read_video(path: &Path) -> io::Result<Option<vdf::Document>> {
+    fsio::read_optional(path)?
+        .map(|bytes| vdf::parse_bytes(&bytes).map_err(io::Error::other))
+        .transpose()
+}
+
+fn capture_video_keys(video: &vdf::Document, preset: Preset) -> Vec<VideoKey> {
+    preset
+        .video()
+        .iter()
+        .filter_map(|&(key, written)| {
+            let original = video.get_str(&["video.cfg", key])?;
+            (original != written).then(|| VideoKey {
+                key: key.into(),
+                original: original.into(),
+                written: written.into(),
+            })
+        })
+        .collect()
+}
+
+fn video_value<'a>(video: Option<&'a vdf::Document>, key: &VideoKey) -> Option<&'a str> {
+    video?.get_str(&["video.cfg", &key.key])
+}
+
+fn video_keys_where(keys: &[VideoKey], predicate: impl Fn(&VideoKey) -> bool) -> Vec<&str> {
+    keys.iter()
+        .filter(|key| predicate(key))
+        .map(|key| key.key.as_str())
+        .collect()
+}
+
+fn video_conflict(keys: &[&str]) -> io::Error {
+    io::Error::other(format!(
+        "O vídeo foi alterado fora do VeloCS nas chaves: {}.",
+        keys.join(", ")
+    ))
+}
+
+fn video_undo_conflict(path: &Path, preset: Preset, keys: Vec<VideoKey>, reason: String) -> Entry {
+    Entry {
+        operation: Operation::VideoConfig,
+        status: Status::Failed,
+        reason,
+        change: Some(Change {
+            target: Target::VideoConfig {
+                path: path.into(),
+                preset,
+                keys,
+            },
+            original: None,
+            written: Vec::new(),
+            undoing: true,
+        }),
+    }
+}
+
+fn replace_video<'a>(
+    path: &Path,
+    keys: &'a [VideoKey],
+    undoing: bool,
+    cs2_open: &dyn Fn() -> io::Result<bool>,
+) -> io::Result<Vec<&'a str>> {
+    if cs2_open()? {
+        return Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "Feche o CS2 para alterar o vídeo.",
+        ));
+    }
+    let Some(current) = fsio::read_optional(path)? else {
+        return Err(video_conflict(&video_keys_where(keys, |_| true)));
+    };
+    let video = vdf::parse_bytes(&current).map_err(io::Error::other)?;
+    let value = |key: &VideoKey| video_value(Some(&video), key);
+    let changed = video_keys_where(keys, |key| {
+        value(key) != Some(&key.original) && (!undoing || value(key) != Some(&key.written))
+    });
+    if !undoing && !changed.is_empty() {
+        return Err(video_conflict(&changed));
+    }
+    let mut updated = None;
+    for key in keys {
+        let (expected, new) = if undoing {
+            (&key.written, &key.original)
+        } else {
+            (&key.original, &key.written)
+        };
+        if value(key) == Some(expected) {
+            updated = Some(
+                vdf::set_string(
+                    updated.as_deref().unwrap_or(&current),
+                    &["video.cfg", &key.key],
+                    new,
+                )
+                .map_err(io::Error::other)?,
+            );
         }
     }
-    Ok(updated)
+    if let Some(updated) = updated {
+        if fs::metadata(path)?.permissions().readonly() {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "O arquivo de vídeo é somente leitura.",
+            ));
+        }
+        fsio::write_atomic(path, &updated)?;
+    }
+    Ok(changed)
 }
 
 #[cfg(test)]
@@ -811,6 +1031,16 @@ mod tests {
     use super::*;
 
     const VIDEO: &[u8] = b"\"video.cfg\"\r\n{\r\n  \"setting.msaa_samples\" \"4\" // original\r\n  \"setting.defaultres\" \"1280\"\r\n}\r\n";
+
+    fn video_bytes(original: &[u8], preset: Preset) -> io::Result<Vec<u8>> {
+        let video = vdf::parse_bytes(original).map_err(io::Error::other)?;
+        capture_video_keys(&video, preset)
+            .iter()
+            .try_fold(original.to_vec(), |bytes, key| {
+                vdf::set_string(&bytes, &["video.cfg", &key.key], &key.written)
+                    .map_err(io::Error::other)
+            })
+    }
 
     fn engine(dir: &Path) -> Engine {
         Engine::open(
@@ -908,19 +1138,39 @@ mod tests {
     fn undo_and_reapply_preserve_external_video_edits() {
         let tmp = tempfile::tempdir().unwrap();
         let video = tmp.path().join("cs2_video.txt");
-        fs::write(&video, VIDEO).unwrap();
+        fs::write(
+            &video,
+            br#""video.cfg" { "setting.msaa_samples" "4" "setting.mat_vsync" "1" }"#,
+        )
+        .unwrap();
         let mut engine = engine(tmp.path());
         let input = inputs(Some(&video));
         engine.apply(&input).unwrap();
-        let external = b"\"video.cfg\" { \"setting.msaa_samples\" \"8\" }";
-        fs::write(&video, external).unwrap();
-        assert!(engine.verify_applied().is_err());
-        engine.remove(&|| Ok(false)).unwrap();
+        let rewritten = b"\xef\xbb\xbf\"video.cfg\"\r\n{\r\n\"setting.mat_vsync\" \"0\" // \xff\r\n\"setting.msaa_samples\" \"1\"\r\n\"setting.defaultres\" \"1920\"\r\n}";
+        fs::write(&video, rewritten).unwrap();
+        engine.verify_applied().unwrap();
         engine.apply(&input).unwrap();
-        assert_eq!(fs::read(video).unwrap(), external);
+        assert_eq!(fs::read(&video).unwrap(), rewritten);
+
+        let external = b"\xef\xbb\xbf\"video.cfg\"\r\n{\r\n\"setting.mat_vsync\" \"0\" // \xff\r\n\"setting.msaa_samples\" \"8\"\r\n\"setting.defaultres\" \"1920\"\r\n}";
+        let restored = b"\xef\xbb\xbf\"video.cfg\"\r\n{\r\n\"setting.mat_vsync\" \"1\" // \xff\r\n\"setting.msaa_samples\" \"8\"\r\n\"setting.defaultres\" \"1920\"\r\n}";
+        fs::write(&video, external).unwrap();
+        let error = engine.verify_applied().unwrap_err().to_string();
+        assert!(error.contains("setting.msaa_samples"));
+        assert!(!error.contains("setting.mat_vsync"));
+        engine.remove(&|| Ok(false)).unwrap();
+        assert_eq!(fs::read(&video).unwrap(), restored);
+        engine.apply(&input).unwrap();
+        assert_eq!(fs::read(&video).unwrap(), restored);
         let entry = engine.journal().entry(Operation::VideoConfig).unwrap();
         assert_eq!(entry.status, Status::Failed);
         assert!(entry.reason.contains("alterado fora"));
+        assert!(entry.reason.contains("setting.msaa_samples"));
+        assert!(!entry.reason.contains("setting.mat_vsync"));
+
+        fs::write(&video, external).unwrap();
+        engine.remove(&|| Ok(false)).unwrap();
+        assert_eq!(fs::read(video).unwrap(), external);
     }
 
     #[test]
@@ -934,16 +1184,26 @@ mod tests {
             (false, VIDEO.to_vec(), Status::Failed),
             (
                 false,
-                video_bytes(VIDEO, Preset::Performance).unwrap(),
+                br#""video.cfg" { "setting.defaultres" "1920" "setting.msaa_samples" "1" }"#
+                    .to_vec(),
                 Status::Applied,
             ),
-            (true, VIDEO.to_vec(), Status::Undone),
+            (
+                true,
+                br#""video.cfg" { "setting.msaa_samples" "4" "setting.defaultres" "1920" }"#
+                    .to_vec(),
+                Status::Undone,
+            ),
             (
                 true,
                 video_bytes(VIDEO, Preset::Performance).unwrap(),
                 Status::Applied,
             ),
-            (true, b"alternativo".to_vec(), Status::Failed),
+            (
+                true,
+                br#""video.cfg" { "setting.defaultres" "1920" }"#.to_vec(),
+                Status::Failed,
+            ),
         ] {
             fs::write(&video, VIDEO).unwrap();
             let mut change = engine
@@ -971,6 +1231,45 @@ mod tests {
             );
             assert_eq!(fs::read(&video).unwrap(), current);
         }
+    }
+
+    #[test]
+    fn recovery_reports_conflicts_and_keeps_the_remaining_video_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("cs2_video.txt");
+        let original = br#""video.cfg" { "setting.mat_vsync" "1" "setting.msaa_samples" "4" }"#;
+        let current = br#""video.cfg" { "setting.mat_vsync" "1" "setting.msaa_samples" "8" }"#;
+        fs::write(&path, original).unwrap();
+        let mut engine = engine(tmp.path());
+        let mut change = engine
+            .prepare(Operation::VideoConfig, &inputs(Some(&path)))
+            .unwrap()
+            .unwrap();
+        change.undoing = true;
+        engine
+            .record(Entry {
+                operation: Operation::VideoConfig,
+                status: Status::Pending,
+                reason: String::new(),
+                change: Some(change),
+            })
+            .unwrap();
+        fs::write(&path, current).unwrap();
+
+        engine.recover().unwrap();
+        let entry = engine.journal().entry(Operation::VideoConfig).unwrap();
+        assert_eq!(entry.status, Status::Failed);
+        assert!(entry.reason.contains("setting.msaa_samples"));
+        assert!(!entry.reason.contains("setting.mat_vsync"));
+        assert_eq!(fs::read(&path).unwrap(), current);
+
+        let rewritten = br#""video.cfg" { "setting.mat_vsync" "0" "setting.msaa_samples" "1" }"#;
+        fs::write(&path, rewritten).unwrap();
+        engine.remove(&|| Ok(false)).unwrap();
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            br#""video.cfg" { "setting.mat_vsync" "0" "setting.msaa_samples" "4" }"#
+        );
     }
 
     #[test]
@@ -1009,29 +1308,23 @@ mod tests {
         assert_eq!(dpi_string("~ gdidpiscaling DPIUNAWARE"), None);
     }
 
-    struct TestRegistry(String);
-
-    impl Drop for TestRegistry {
-        fn drop(&mut self) {
-            let _ = CURRENT_USER.remove_tree(&self.0);
-        }
-    }
-
     #[test]
     fn hkcu_capture_restore_missing_value_and_external_change() {
         let tmp = tempfile::tempdir().unwrap();
-        let registry = TestRegistry(format!(
-            r"Software\VeloCS_Boosters_Test_{}_{}",
-            std::process::id(),
-            tmp.path().file_name().unwrap().to_string_lossy()
-        ));
+        let registry = crate::registry::TestKey::new("boosters");
         let mut engine = engine(tmp.path());
         engine.gpu_key = format!(r"{}\Gpu", registry.0);
         engine.dpi_key = format!(r"{}\Layers", registry.0);
-        let gpu = CURRENT_USER.create(&engine.gpu_key).unwrap();
-        let dpi = CURRENT_USER.create(&engine.dpi_key).unwrap();
         let exe = tmp.path().join("cs2.exe");
         let exe = exe.to_str().unwrap();
+        assert_eq!(
+            engine
+                .read_registry(&Target::GpuPreference(exe.into()))
+                .unwrap(),
+            None
+        );
+        let gpu = CURRENT_USER.create(&engine.gpu_key).unwrap();
+        let dpi = CURRENT_USER.create(&engine.dpi_key).unwrap();
         let original = "Outra=ação;GpuPreference=1;";
         gpu.set_string(exe, original).unwrap();
         let input = Inputs {
@@ -1045,10 +1338,9 @@ mod tests {
         engine.apply(&input).unwrap();
         engine.remove(&|| Ok(false)).unwrap();
         assert_eq!(gpu.get_string(exe).unwrap(), original);
-        assert_eq!(
-            io::Error::from(dpi.get_string(exe).unwrap_err()).kind(),
-            io::ErrorKind::NotFound
-        );
+        assert!(is_missing(&io::Error::from(
+            dpi.get_string(exe).unwrap_err()
+        )));
 
         dpi.set_string(exe, "~ WIN7RTM").unwrap();
         engine.apply(&input).unwrap();

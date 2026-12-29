@@ -1,3 +1,6 @@
+use std::io;
+
+use csclient_steam::registry::is_missing;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::ComponentHandle;
 use tracing::warn;
@@ -8,10 +11,13 @@ use windows::{
             OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
             QueryFullProcessImageNameW,
         },
-        UI::WindowsAndMessaging::{
-            GWL_STYLE, GetForegroundWindow, GetWindowLongW, GetWindowThreadProcessId, HTCAPTION,
-            PostMessageW, SetForegroundWindow, SetWindowLongW, WM_NCLBUTTONDOWN, WS_MAXIMIZEBOX,
-            WS_THICKFRAME,
+        UI::{
+            Input::KeyboardAndMouse::ReleaseCapture,
+            WindowsAndMessaging::{
+                GWL_STYLE, GetForegroundWindow, GetWindowLongW, GetWindowThreadProcessId,
+                HTCAPTION, PostMessageW, SetForegroundWindow, SetWindowLongW, WM_NCLBUTTONDOWN,
+                WS_MAXIMIZEBOX, WS_THICKFRAME,
+            },
         },
     },
     core::PWSTR,
@@ -56,19 +62,25 @@ fn preferred_font() -> &'static str {
 }
 
 fn has_font(root: &Key, family: &str) -> bool {
-    let Ok(key) = root.open(FONTS_KEY) else {
-        return false;
-    };
-    let Ok(values) = key.values() else {
-        return false;
-    };
-    let needle = family.to_ascii_lowercase();
-    values.into_iter().any(|(name, _)| {
-        let lower = name.to_ascii_lowercase();
-        lower == needle
-            || lower.starts_with(&format!("{needle} "))
-            || lower.starts_with(&format!("{needle}("))
-    })
+    let result = (|| -> io::Result<bool> {
+        let key = root.open(FONTS_KEY)?;
+        let values = key.values()?;
+        let needle = family.to_ascii_lowercase();
+        Ok(values.into_iter().any(|(name, _)| {
+            let lower = name.to_ascii_lowercase();
+            lower == needle
+                || lower.starts_with(&format!("{needle} "))
+                || lower.starts_with(&format!("{needle}("))
+        }))
+    })();
+    match result {
+        Ok(found) => found,
+        Err(error) if is_missing(&error) => false,
+        Err(error) => {
+            warn!(%error, "falha ao consultar fontes instaladas");
+            false
+        }
+    }
 }
 
 pub fn disable_resize(window: &slint::Window) {
@@ -89,21 +101,60 @@ pub fn start_drag(window: &slint::Window) {
     match handle.window_handle().map(|h| h.as_raw()) {
         Ok(RawWindowHandle::Win32(h)) => {
             let hwnd = HWND(h.hwnd.get() as *mut _);
-            // SAFETY: o handle pertence à janela viva emprestada por `window`.
-            if let Err(e) = unsafe {
-                PostMessageW(
-                    Some(hwnd),
-                    WM_NCLBUTTONDOWN,
-                    WPARAM(HTCAPTION as usize),
-                    LPARAM(0),
-                )
-            } {
+            if let Err(e) = request_drag(
+                hwnd,
+                // SAFETY: libera a captura da thread da janela.
+                || unsafe { ReleaseCapture() },
+                // SAFETY: o handle pertence à janela viva emprestada por `window`.
+                |hwnd, message, wparam, lparam| unsafe {
+                    PostMessageW(Some(hwnd), message, wparam, lparam)
+                },
+            ) {
                 warn!("falha ao arrastar a janela: {e}");
             }
         }
         Ok(_) => {}
         Err(e) => warn!("janela sem handle nativo: {e}"),
     }
+}
+
+fn request_drag(
+    hwnd: HWND,
+    release: impl FnOnce() -> windows::core::Result<()>,
+    post: impl FnOnce(HWND, u32, WPARAM, LPARAM) -> windows::core::Result<()>,
+) -> windows::core::Result<()> {
+    let _ = release();
+    post(
+        hwnd,
+        WM_NCLBUTTONDOWN,
+        WPARAM(HTCAPTION as usize),
+        LPARAM(0),
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn releases_capture_before_posting_caption_drag() {
+    let released = std::cell::Cell::new(false);
+    let hwnd = HWND::default();
+    request_drag(
+        hwnd,
+        || {
+            released.set(true);
+            Err(windows::core::Error::from_hresult(
+                windows::Win32::Foundation::ERROR_ACCESS_DENIED.to_hresult(),
+            ))
+        },
+        |target, message, wparam, lparam| {
+            assert!(released.get());
+            assert_eq!(target, hwnd);
+            assert_eq!(message, WM_NCLBUTTONDOWN);
+            assert_eq!(wparam.0, HTCAPTION as usize);
+            assert_eq!(lparam.0, 0);
+            Ok(())
+        },
+    )
+    .unwrap();
 }
 
 pub fn bring_to_front(window: &slint::Window) {
