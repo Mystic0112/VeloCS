@@ -26,7 +26,7 @@ import { NewsScreen } from "news_screen.slint";
 import { RankingScreen } from "ranking_screen.slint";
 import { TeamsScreen } from "teams_screen.slint";
 import { GiveawayScreen, MatchesScreen } from "empty_screens.slint";
-import { ClipsScreen } from "clips_screen.slint";
+import { ClipsDeleteDialog, ClipsDialogs, ClipsRenameDialog, ClipsScreen, ClipsSettingsDialog } from "clips_screen.slint";
 import { Community, CommunityState, NewsCategory, NewsPeriod, NewsItem, Article, ArticleBlock, ArticleBlockKind, RankingRegion, RankingItem, TeamSort, TeamItem } from "community_model.slint";
 export { Community, CommunityState, NewsCategory, NewsPeriod, NewsItem, Article, ArticleBlock, ArticleBlockKind, RankingRegion, RankingItem, TeamSort, TeamItem }
 
@@ -65,7 +65,7 @@ export component MainWindow inherits Window {
         height: 864px;
 
         capture-key-pressed(event) => {
-            if (!Login.presented && event.modifiers.control && (event.text == "k" || event.text == "K")) {
+            if (!Login.presented && !ClipsDialogs.capturing-hotkey && event.modifiers.control && (event.text == "k" || event.text == "K")) {
                 root.launch-settings-open = false;
                 Search.open = !Search.open;
                 return accept;
@@ -191,6 +191,20 @@ export component MainWindow inherits Window {
             width: parent.width;
             height: parent.height;
             open <=> root.launch-settings-open;
+        }
+
+        // Diálogos da tela de Clips (cobrem a janela inteira).
+        if !Login.presented && ClipsDialogs.settings-open: ClipsSettingsDialog {
+            width: parent.width;
+            height: parent.height;
+        }
+        if !Login.presented && ClipsDialogs.confirm-delete-open: ClipsDeleteDialog {
+            width: parent.width;
+            height: parent.height;
+        }
+        if !Login.presented && ClipsDialogs.rename-open: ClipsRenameDialog {
+            width: parent.width;
+            height: parent.height;
         }
 
         // Modal de busca (Ctrl+K).

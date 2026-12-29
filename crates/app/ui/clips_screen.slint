@@ -622,14 +622,25 @@ component ClipCard inherits Rectangle {
     }
 }
 
-component ClipsSettingsDialog inherits ModalBackdrop {
-    callback close();
+export global ClipsDialogs {
+    in-out property <bool> settings-open: false;
+    in-out property <bool> confirm-delete-open: false;
+    in-out property <bool> rename-open: false;
+    in-out property <bool> capturing-hotkey: false;
+    in-out property <string> rename-id;
+    in-out property <string> rename-title;
+}
 
-    property <bool> capturing-hotkey;
+export component ClipsSettingsDialog inherits FocusScope {
     property <string> hotkey-error;
     property <string> port-text: "" + Clips.obs-port;
     property <string> password-text;
     property <int> synced-port: Clips.obs-port;
+
+    init => {
+        ClipsDialogs.capturing-hotkey = false;
+        self.focus();
+    }
 
     changed synced-port => {
         if (!port-edit.has-focus) {
@@ -637,20 +648,10 @@ component ClipsSettingsDialog inherits ModalBackdrop {
         }
     }
 
-    dialog-width: 520px;
-    dismissed => {
-        root.capturing-hotkey = false;
-        root.close();
-    }
-
-    hotkey-focus := FocusScope {
-        enabled: root.capturing-hotkey;
-        key-pressed(event) => {
-            if (!root.capturing-hotkey) {
-                return reject;
-            }
+    capture-key-pressed(event) => {
+        if (ClipsDialogs.capturing-hotkey) {
             if (event.text == Key.Escape && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta) {
-                root.capturing-hotkey = false;
+                ClipsDialogs.capturing-hotkey = false;
                 return accept;
             }
             if (ClipsFormat.is-modifier-key(event.text)) {
@@ -662,115 +663,80 @@ component ClipsSettingsDialog inherits ModalBackdrop {
                 : "";
             if (combo != "" && Clips.set-hotkey(combo)) {
                 root.hotkey-error = "";
-                root.capturing-hotkey = false;
+                ClipsDialogs.capturing-hotkey = false;
             } else {
                 root.hotkey-error = "Use de 1 a 4 modificadores e uma tecla.";
-                root.capturing-hotkey = false;
+                ClipsDialogs.capturing-hotkey = false;
             }
-            accept
+            return accept;
         }
+        if (event.text == Key.Escape) {
+            ClipsDialogs.settings-open = false;
+            return accept;
+        }
+        reject
     }
 
-    // Cabeçalho.
-    HorizontalLayout {
-        spacing: 12px;
-
-        Text {
-            text: "Configurações dos clips";
-            font-size: 18px;
-            font-weight: 600;
-            color: Theme.foreground;
-            vertical-alignment: center;
-            horizontal-stretch: 1;
+    ModalBackdrop {
+        width: parent.width;
+        height: parent.height;
+        dialog-width: 520px;
+        dismissed => {
+            ClipsDialogs.capturing-hotkey = false;
+            ClipsDialogs.settings-open = false;
         }
 
-        Rectangle {
-            width: 28px;
-            height: 28px;
-            border-radius: 7px;
-            background: close-touch.has-hover ? #ffffff14 : transparent;
-
-            accessible-role: button;
-            accessible-label: "Fechar configurações";
-            accessible-action-default => { root.close(); }
-
-            close-touch := TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.close(); }
-            }
-
-            Image {
-                width: 12px;
-                height: 12px;
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                source: @image-url("assets/icons/close.svg");
-                colorize: Theme.text-85;
-            }
-        }
-    }
-
-    // Gravar clips.
-    HorizontalLayout {
-        spacing: 12px;
-
-        Text {
-            text: "Gravar clips";
-            font-size: 14px;
-            font-weight: 500;
-            color: Theme.foreground;
-            vertical-alignment: center;
-            horizontal-stretch: 1;
-        }
-
-        Switch {
-            y: (parent.height - self.height) / 2;
-            checked: Clips.enabled;
-            label: "Gravar clips";
-            toggled(v) => { Clips.set-enabled(v); }
-        }
-    }
-
-    // Clips automáticos.
-    HorizontalLayout {
-        spacing: 12px;
-
-        VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: 2px;
-
-            Text {
-                text: "Clips automáticos";
-                font-size: 14px;
-                font-weight: 500;
-                color: Theme.foreground;
-            }
-
-            Text {
-                text: "Salva rounds com 3 kills ou mais, ou 2 kills em até 3 segundos.";
-                font-size: 12px;
-                color: Theme.text-60;
-                wrap: word-wrap;
-            }
-        }
-
-        Switch {
-            y: (parent.height - self.height) / 2;
-            checked: Clips.auto;
-            label: "Clips automáticos";
-            toggled(v) => { Clips.set-auto(v); }
-        }
-    }
-
-    // Atalho para salvar.
-    VerticalLayout {
-        spacing: 6px;
-
+        // Cabeçalho.
         HorizontalLayout {
             spacing: 12px;
 
             Text {
-                text: "Atalho para salvar";
+                text: "Configurações dos clips";
+                font-size: 18px;
+                font-weight: 600;
+                color: Theme.foreground;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: 7px;
+                background: close-touch.has-hover ? #ffffff14 : transparent;
+
+                accessible-role: button;
+                accessible-label: "Fechar configurações";
+                accessible-action-default => {
+                    ClipsDialogs.capturing-hotkey = false;
+                    ClipsDialogs.settings-open = false;
+                }
+
+                close-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        ClipsDialogs.capturing-hotkey = false;
+                        ClipsDialogs.settings-open = false;
+                    }
+                }
+
+                Image {
+                    width: 12px;
+                    height: 12px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("assets/icons/close.svg");
+                    colorize: Theme.text-85;
+                }
+            }
+        }
+
+        // Gravar clips.
+        HorizontalLayout {
+            spacing: 12px;
+
+            Text {
+                text: "Gravar clips";
                 font-size: 14px;
                 font-weight: 500;
                 color: Theme.foreground;
@@ -778,183 +744,344 @@ component ClipsSettingsDialog inherits ModalBackdrop {
                 horizontal-stretch: 1;
             }
 
-            Rectangle {
-                width: 180px;
-                height: 34px;
-                border-radius: 8px;
-                border-width: 1px;
-                border-color: root.capturing-hotkey ? Theme.accent
-                    : hk-touch.has-hover ? Theme.text-60
-                    : #ffffff20;
-                background: root.capturing-hotkey ? #023f26 : #202024;
+            Switch {
+                y: (parent.height - self.height) / 2;
+                checked: Clips.enabled;
+                label: "Gravar clips";
+                toggled(v) => { Clips.set-enabled(v); }
+            }
+        }
 
-                accessible-role: button;
-                accessible-label: root.capturing-hotkey
-                    ? "Pressione o atalho para salvar"
-                    : "Atalho para salvar: " + Clips.hotkey-label;
-                accessible-action-default => {
-                    root.hotkey-error = "";
-                    root.capturing-hotkey = true;
-                    hotkey-focus.focus();
-                }
+        // Clips automáticos.
+        HorizontalLayout {
+            spacing: 12px;
 
-                hk-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        root.hotkey-error = "";
-                        root.capturing-hotkey = true;
-                        hotkey-focus.focus();
-                    }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+
+                Text {
+                    text: "Clips automáticos";
+                    font-size: 14px;
+                    font-weight: 500;
+                    color: Theme.foreground;
                 }
 
                 Text {
-                    text: root.capturing-hotkey ? "Pressione o atalho..." : Clips.hotkey-label;
-                    font-size: 13px;
-                    font-weight: 600;
-                    color: root.capturing-hotkey ? #00ff73 : Theme.foreground;
-                    horizontal-alignment: center;
+                    text: "Salva rounds com 3 kills ou mais, ou 2 kills em até 3 segundos.";
+                    font-size: 12px;
+                    color: Theme.text-60;
+                    wrap: word-wrap;
+                }
+            }
+
+            Switch {
+                y: (parent.height - self.height) / 2;
+                checked: Clips.auto;
+                label: "Clips automáticos";
+                toggled(v) => { Clips.set-auto(v); }
+            }
+        }
+
+        // Atalho para salvar.
+        VerticalLayout {
+            spacing: 6px;
+
+            HorizontalLayout {
+                spacing: 12px;
+
+                Text {
+                    text: "Atalho para salvar";
+                    font-size: 14px;
+                    font-weight: 500;
+                    color: Theme.foreground;
                     vertical-alignment: center;
-                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+
+                Rectangle {
+                    width: 180px;
+                    height: 34px;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: ClipsDialogs.capturing-hotkey ? Theme.accent
+                        : hk-touch.has-hover ? Theme.text-60
+                        : #ffffff20;
+                    background: ClipsDialogs.capturing-hotkey ? #023f26 : #202024;
+
+                    accessible-role: button;
+                    accessible-label: ClipsDialogs.capturing-hotkey
+                        ? "Pressione o atalho para salvar"
+                        : "Atalho para salvar: " + Clips.hotkey-label;
+                    accessible-action-default => {
+                        root.hotkey-error = "";
+                        ClipsDialogs.capturing-hotkey = true;
+                        root.focus();
+                    }
+
+                    hk-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.hotkey-error = "";
+                            ClipsDialogs.capturing-hotkey = true;
+                            root.focus();
+                        }
+                    }
+
+                    Text {
+                        text: ClipsDialogs.capturing-hotkey ? "Pressione o atalho..." : Clips.hotkey-label;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: ClipsDialogs.capturing-hotkey ? #00ff73 : Theme.foreground;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
                 }
             }
-        }
 
-        if root.hotkey-error != "": Text {
-            text: root.hotkey-error;
-            font-size: 12px;
-            color: Theme.bad;
-            wrap: word-wrap;
-        }
-    }
-
-    Rectangle {
-        height: 1px;
-        background: #ffffff14;
-    }
-
-    // Porta e Senha do OBS.
-    HorizontalLayout {
-        spacing: 12px;
-
-        VerticalLayout {
-            width: 128px;
-            spacing: 4px;
-
-            Text {
-                text: "Porta do OBS";
+            if root.hotkey-error != "": Text {
+                text: root.hotkey-error;
                 font-size: 12px;
-                font-weight: 500;
-                color: Theme.text-85;
-            }
-
-            port-edit := LineEdit {
-                height: 34px;
-                text <=> root.port-text;
-                input-type: InputType.number;
-                accessible-label: "Porta do OBS";
+                color: Theme.bad;
+                wrap: word-wrap;
             }
         }
-
-        VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: 4px;
-
-            Text {
-                text: "Senha do OBS";
-                font-size: 12px;
-                font-weight: 500;
-                color: Theme.text-85;
-            }
-
-            LineEdit {
-                height: 34px;
-                text <=> root.password-text;
-                input-type: InputType.password;
-                placeholder-text: Clips.has-password ? "Senha salva" : "Opcional";
-                accessible-label: "Senha do OBS";
-            }
-        }
-    }
-
-    HorizontalLayout {
-        spacing: 8px;
-        alignment: start;
-
-        Button {
-            text: "Salvar OBS";
-            clicked => {
-                if (root.port-text.is-float()) {
-                    Clips.set-obs(round(root.port-text.to-float()), root.password-text);
-                    root.password-text = "";
-                }
-            }
-        }
-
-        Button {
-            text: "Testar conexão";
-            clicked => { Clips.test-obs(); }
-        }
-    }
-
-    if Clips.message != "": HorizontalLayout {
-        spacing: 8px;
 
         Rectangle {
-            width: 8px;
-            height: 8px;
-            y: (parent.height - self.height) / 2;
-            border-radius: 4px;
-            background: ClipsFormat.state-color(Clips.state);
+            height: 1px;
+            background: #ffffff14;
         }
 
-        Text {
-            text: ClipsFormat.state-label(Clips.state) + " — " + Clips.message;
-            font-size: 12px;
-            color: Theme.text-85;
-            wrap: word-wrap;
-            horizontal-stretch: 1;
+        // Porta e Senha do OBS.
+        HorizontalLayout {
+            spacing: 12px;
+
+            VerticalLayout {
+                width: 120px;
+                horizontal-stretch: 0;
+                spacing: 4px;
+
+                Text {
+                    text: "Porta do OBS";
+                    font-size: 12px;
+                    font-weight: 500;
+                    color: Theme.text-85;
+                }
+
+                port-edit := LineEdit {
+                    min-width: 0px;
+                    height: 34px;
+                    text <=> root.port-text;
+                    input-type: InputType.number;
+                    accessible-label: "Porta do OBS";
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                spacing: 4px;
+
+                Text {
+                    text: "Senha do OBS";
+                    font-size: 12px;
+                    font-weight: 500;
+                    color: Theme.text-85;
+                }
+
+                LineEdit {
+                    min-width: 0px;
+                    height: 34px;
+                    text <=> root.password-text;
+                    input-type: InputType.password;
+                    placeholder-text: Clips.has-password ? "Senha salva" : "Opcional";
+                    accessible-label: "Senha do OBS";
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+
+            Button {
+                text: "Salvar OBS";
+                clicked => {
+                    if (root.port-text.is-float()) {
+                        Clips.set-obs(round(root.port-text.to-float()), root.password-text);
+                        root.password-text = "";
+                    }
+                }
+            }
+
+            Button {
+                text: "Testar conexão";
+                clicked => { Clips.test-obs(); }
+            }
+        }
+
+        if Clips.message != "": HorizontalLayout {
+            spacing: 8px;
+
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 4px;
+                background: ClipsFormat.state-color(Clips.state);
+            }
+
+            Text {
+                text: ClipsFormat.state-label(Clips.state) + " — " + Clips.message;
+                font-size: 12px;
+                color: Theme.text-85;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+
+        // Passos de configuração do OBS.
+        Rectangle {
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: #ffffff12;
+            background: #141416;
+
+            VerticalLayout {
+                padding: 12px;
+                spacing: 4px;
+
+                Text {
+                    text: "1. Abra o OBS Studio.";
+                    font-size: 12px;
+                    color: Theme.text-60;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "2. Ferramentas > Configurações do servidor WebSocket: ative.";
+                    font-size: 12px;
+                    color: Theme.text-60;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "3. Configurações > Saída > Replay Buffer: ative e escolha a duração.";
+                    font-size: 12px;
+                    color: Theme.text-60;
+                    wrap: word-wrap;
+                }
+            }
         }
     }
+}
 
-    // Passos de configuração do OBS.
-    Rectangle {
-        border-radius: 8px;
-        border-width: 1px;
-        border-color: #ffffff12;
-        background: #141416;
+export component ClipsDeleteDialog inherits FocusScope {
+    init => {
+        self.focus();
+    }
 
-        VerticalLayout {
-            padding: 12px;
-            spacing: 4px;
+    capture-key-pressed(event) => {
+        if (event.text == Key.Escape) {
+            ClipsDialogs.confirm-delete-open = false;
+            return accept;
+        }
+        reject
+    }
 
-            Text {
-                text: "1. Abra o OBS Studio.";
-                font-size: 12px;
-                color: Theme.text-60;
-                wrap: word-wrap;
+    ModalBackdrop {
+        width: parent.width;
+        height: parent.height;
+        dialog-width: 420px;
+        dismissed => { ClipsDialogs.confirm-delete-open = false; }
+
+        Text {
+            text: Clips.selected-count == 1
+                ? "Mandar 1 clip para a Lixeira?"
+                : "Mandar " + Clips.selected-count + " clips para a Lixeira?";
+            font-size: 17px;
+            font-weight: 600;
+            color: Theme.foreground;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+
+            Button {
+                text: "Cancelar";
+                clicked => { ClipsDialogs.confirm-delete-open = false; }
             }
-            Text {
-                text: "2. Ferramentas > Configurações do servidor WebSocket: ative.";
-                font-size: 12px;
-                color: Theme.text-60;
-                wrap: word-wrap;
+
+            Button {
+                text: "Excluir";
+                border-color: Theme.bad;
+                clicked => {
+                    ClipsDialogs.confirm-delete-open = false;
+                    Clips.delete-selected();
+                }
             }
-            Text {
-                text: "3. Configurações > Saída > Replay Buffer: ative e escolha a duração.";
-                font-size: 12px;
-                color: Theme.text-60;
-                wrap: word-wrap;
+        }
+    }
+}
+
+export component ClipsRenameDialog inherits FocusScope {
+    capture-key-pressed(event) => {
+        if (event.text == Key.Escape) {
+            ClipsDialogs.rename-open = false;
+            return accept;
+        }
+        reject
+    }
+
+    ModalBackdrop {
+        width: parent.width;
+        height: parent.height;
+        dialog-width: 420px;
+        dismissed => { ClipsDialogs.rename-open = false; }
+
+        Text {
+            text: "Renomear clip";
+            font-size: 17px;
+            font-weight: 600;
+            color: Theme.foreground;
+        }
+
+        rename-edit := LineEdit {
+            height: 36px;
+            text <=> ClipsDialogs.rename-title;
+            accessible-label: "Novo título do clip";
+            init => { self.focus(); }
+            accepted => {
+                if (self.text != "") {
+                    Clips.rename(ClipsDialogs.rename-id, self.text);
+                    ClipsDialogs.rename-open = false;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+
+            Button {
+                text: "Cancelar";
+                clicked => { ClipsDialogs.rename-open = false; }
+            }
+
+            Button {
+                text: "Salvar";
+                enabled: ClipsDialogs.rename-title != "";
+                clicked => {
+                    Clips.rename(ClipsDialogs.rename-id, ClipsDialogs.rename-title);
+                    ClipsDialogs.rename-open = false;
+                }
             }
         }
     }
 }
 
 export component ClipsScreen inherits Rectangle {
-    property <bool> settings-open;
-    property <bool> confirm-delete-open;
-    property <bool> rename-open;
-    property <string> rename-id;
-    property <string> rename-title;
     property <string> synced-query: Clips.query;
 
     property <int> origin-index:
@@ -1067,7 +1194,7 @@ export component ClipsScreen inherits Rectangle {
             }
 
             GearButton {
-                clicked => { root.settings-open = true; }
+                clicked => { ClipsDialogs.settings-open = true; }
             }
         }
 
@@ -1239,7 +1366,7 @@ export component ClipsScreen inherits Rectangle {
                     height: 32px;
                     y: (parent.height - self.height) / 2;
                     border-color: #ff646766;
-                    clicked => { root.confirm-delete-open = true; }
+                    clicked => { ClipsDialogs.confirm-delete-open = true; }
                 }
 
                 Button {
@@ -1269,7 +1396,7 @@ export component ClipsScreen inherits Rectangle {
                     title: "Nenhum clip ainda";
                     detail: "Ligue a gravação e jogue: os rounds com 3 kills ou mais aparecem aqui. Você também pode salvar com " + Clips.hotkey-label + ".";
                     action-label: "Configurar gravação";
-                    action => { root.settings-open = true; }
+                    action => { ClipsDialogs.settings-open = true; }
                 }
 
                 if Clips.list-state == ClipsListState.no-results: StateNotice {
@@ -1326,103 +1453,12 @@ export component ClipsScreen inherits Rectangle {
                                 selected: false,
                             };
                             request-rename(id, current-title) => {
-                                root.rename-id = id;
-                                root.rename-title = current-title;
-                                root.rename-open = true;
+                                ClipsDialogs.rename-id = id;
+                                ClipsDialogs.rename-title = current-title;
+                                ClipsDialogs.rename-open = true;
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-
-    // Diálogo de configurações dos clips.
-    if root.settings-open: ClipsSettingsDialog {
-        width: parent.width;
-        height: parent.height;
-        close => { root.settings-open = false; }
-    }
-
-    // Diálogo de confirmação de exclusão.
-    if root.confirm-delete-open: ModalBackdrop {
-        width: parent.width;
-        height: parent.height;
-        dialog-width: 420px;
-        dismissed => { root.confirm-delete-open = false; }
-
-        Text {
-            text: Clips.selected-count == 1
-                ? "Mandar 1 clip para a Lixeira?"
-                : "Mandar " + Clips.selected-count + " clips para a Lixeira?";
-            font-size: 17px;
-            font-weight: 600;
-            color: Theme.foreground;
-            wrap: word-wrap;
-        }
-
-        HorizontalLayout {
-            spacing: 8px;
-            alignment: end;
-
-            Button {
-                text: "Cancelar";
-                clicked => { root.confirm-delete-open = false; }
-            }
-
-            Button {
-                text: "Excluir";
-                border-color: Theme.bad;
-                clicked => {
-                    root.confirm-delete-open = false;
-                    Clips.delete-selected();
-                }
-            }
-        }
-    }
-
-    // Diálogo de renomear clip.
-    if root.rename-open: ModalBackdrop {
-        width: parent.width;
-        height: parent.height;
-        dialog-width: 420px;
-        dismissed => { root.rename-open = false; }
-
-        Text {
-            text: "Renomear clip";
-            font-size: 17px;
-            font-weight: 600;
-            color: Theme.foreground;
-        }
-
-        rename-edit := LineEdit {
-            height: 36px;
-            text <=> root.rename-title;
-            accessible-label: "Novo título do clip";
-            init => { self.focus(); }
-            accepted => {
-                if (self.text != "") {
-                    Clips.rename(root.rename-id, self.text);
-                    root.rename-open = false;
-                }
-            }
-        }
-
-        HorizontalLayout {
-            spacing: 8px;
-            alignment: end;
-
-            Button {
-                text: "Cancelar";
-                clicked => { root.rename-open = false; }
-            }
-
-            Button {
-                text: "Salvar";
-                enabled: root.rename-title != "";
-                clicked => {
-                    Clips.rename(root.rename-id, root.rename-title);
-                    root.rename-open = false;
                 }
             }
         }
