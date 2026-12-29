@@ -14,9 +14,8 @@ use windows::{
         UI::{
             Input::KeyboardAndMouse::ReleaseCapture,
             WindowsAndMessaging::{
-                GWL_STYLE, GetForegroundWindow, GetWindowLongW, GetWindowThreadProcessId,
-                HTCAPTION, PostMessageW, SetForegroundWindow, SetWindowLongW, WM_NCLBUTTONDOWN,
-                WS_MAXIMIZEBOX, WS_THICKFRAME,
+                GetForegroundWindow, GetWindowThreadProcessId, HTCAPTION, PostMessageW,
+                SetForegroundWindow, WM_NCLBUTTONDOWN,
             },
         },
     },
@@ -83,19 +82,6 @@ fn has_font(root: &Key, family: &str) -> bool {
     }
 }
 
-pub fn disable_resize(window: &slint::Window) {
-    let handle = window.window_handle();
-    if let Ok(RawWindowHandle::Win32(h)) = handle.window_handle().map(|h| h.as_raw()) {
-        let hwnd = HWND(h.hwnd.get() as *mut _);
-        // SAFETY: o handle pertence à janela viva emprestada por `window`.
-        unsafe {
-            let style = GetWindowLongW(hwnd, GWL_STYLE);
-            let next = style & !(WS_THICKFRAME.0 as i32 | WS_MAXIMIZEBOX.0 as i32);
-            SetWindowLongW(hwnd, GWL_STYLE, next);
-        }
-    }
-}
-
 pub fn start_drag(window: &slint::Window) {
     let handle = window.window_handle();
     match handle.window_handle().map(|h| h.as_raw()) {
@@ -130,6 +116,25 @@ fn request_drag(
         WPARAM(HTCAPTION as usize),
         LPARAM(0),
     )
+}
+
+#[cfg(test)]
+#[test]
+fn main_window_declares_a_fixed_frameless_client_area() {
+    let source = include_str!("../ui/main.slint");
+    let (_, root) = source
+        .split_once("export component MainWindow inherits Window {")
+        .unwrap();
+    let properties = root
+        .lines()
+        .filter(|line| line.starts_with("    ") && !line.starts_with("        "))
+        .map(str::trim);
+    for property in ["no-frame: true;", "width: 1400px;", "height: 864px;"] {
+        assert!(
+            properties.clone().any(|line| line == property),
+            "{property}"
+        );
+    }
 }
 
 #[cfg(test)]

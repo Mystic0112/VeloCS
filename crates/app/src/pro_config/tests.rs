@@ -66,6 +66,17 @@ fn editor_saves_before_switch_and_on_exit() {
         }
     }
     assert!(pro.get_can_create());
+    pro.invoke_select_category(2);
+    pro.invoke_copy_category(2);
+    let video = pro.get_controls();
+    let shadows = video
+        .iter()
+        .position(|row| row.id == "setting.videocfg_shadow_quality")
+        .unwrap();
+    assert!(!video.row_data(shadows).unwrap().enabled);
+    pro.invoke_set_control("r_fullscreen_gamma".into(), 100.);
+    assert!(video.row_data(shadows).unwrap().enabled);
+
     pro.invoke_select_category(3);
     pro.invoke_copy_category(3);
     let hud = pro.get_controls();
@@ -75,7 +86,8 @@ fn editor_saves_before_switch_and_on_exit() {
     assert_eq!(hud.row_data(color).unwrap().value, 11.);
     pro.invoke_unset("cl_hud_color".into());
     assert!(!hud.row_data(color).unwrap().set);
-    assert!(!hud.row_data(color).unwrap().enabled);
+    assert!(hud.row_data(color).unwrap().enabled);
+    assert_eq!(hud.row_data(color).unwrap().value, 0.);
     assert_eq!(pro.invoke_key_name(" ".into()), "space");
     assert_eq!(
         pro.invoke_key_name(char::from(slint::platform::Key::Escape).to_string().into()),
@@ -185,7 +197,7 @@ fn video_edits_compound_fields_and_derives_ratio_from_resolution() {
     assert_eq!(video["setting.aspectratiomode"], "3");
     assert_eq!(video["setting.msaa_samples"], "0");
     assert_eq!(video["setting.r_csgo_cmaa_enable"], "1");
-    assert!(!editor.row(&p, "setting.mat_vsync").unwrap().enabled);
+    assert!(editor.row(&p, "setting.mat_vsync").unwrap().enabled);
 }
 
 #[test]
@@ -210,7 +222,9 @@ fn general_uses_local_values_and_exports_only_profile_edits() {
     assert_eq!(editor.row(&p, "snd_voipvolume").unwrap().value, 150.);
     assert_eq!(editor.row(&p, "snd_mute_losefocus").unwrap().value, 1.);
     assert!(!editor.row(&p, "snd_voipvolume").unwrap().set);
-    assert!(!editor.row(&p, "zoom_sensitivity_ratio").unwrap().enabled);
+    let zoom = editor.row(&p, "zoom_sensitivity_ratio").unwrap();
+    assert!(zoom.enabled && !zoom.set);
+    assert_eq!(zoom.value, 1.);
     editor.change(&mut p, "sensitivity", Some(3000.));
     editor.change(&mut p, "snd_voipvolume", Some(250.));
     editor.change(&mut p, "voice_modenable", Some(2.));
@@ -227,6 +241,56 @@ fn general_uses_local_values_and_exports_only_profile_edits() {
     editor.change(&mut p, "sensitivity", None);
     assert_eq!(editor.row(&p, "sensitivity").unwrap().value, 1.2);
     assert!(!editor.row(&p, "sensitivity").unwrap().set);
+}
+
+#[test]
+fn manual_controls_are_editable_and_only_store_the_edited_field() {
+    use csclient_steam::settings::Settings;
+
+    let local = Profile::default();
+    let mut profile = Profile::default();
+    let editor = |section| controls::Editor {
+        section,
+        local: &local,
+        modes: &[],
+        ratio: 1,
+    };
+    for section in [2, 3, 4, 6] {
+        let editor = editor(section);
+        for id in editor.ids() {
+            let row = editor.row(&profile, id).unwrap();
+            assert!(row.enabled && !row.set, "{id}");
+        }
+    }
+
+    let video = editor(2);
+    video.change(&mut profile, "setting.mat_vsync", Some(1.));
+    let mut expected = Settings::default();
+    expected.video.mat_vsync = Some(true);
+    assert_eq!(Settings::from(&profile).video, expected.video);
+    let resolution = video.row(&profile, controls::RESOLUTION).unwrap();
+    assert!(resolution.enabled && !resolution.set);
+    video.change(&mut profile, controls::RESOLUTION, Some(resolution.value));
+    let saved = Settings::from(&profile).video;
+    assert_eq!(
+        saved.defaultres.zip(saved.defaultresheight),
+        Some((1920, 1080))
+    );
+
+    let mut copied = Profile::from_player("Teste", &expected);
+    assert!(!video.row(&copied, controls::RESOLUTION).unwrap().enabled);
+    assert!(
+        !video
+            .row(&copied, "setting.videocfg_shadow_quality")
+            .unwrap()
+            .enabled
+    );
+    let gamma = video.row(&copied, "r_fullscreen_gamma").unwrap();
+    assert!(gamma.enabled && !gamma.set);
+    assert_eq!(gamma.value, 93.);
+    video.change(&mut copied, "r_fullscreen_gamma", Some(100.));
+    let shadows = video.row(&copied, "setting.videocfg_shadow_quality").unwrap();
+    assert!(shadows.enabled && !shadows.set);
 }
 
 #[test]

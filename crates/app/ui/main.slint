@@ -50,8 +50,8 @@ export component MainWindow inherits Window {
     callback community-screen-opened(Screen);
     property <Screen> community-screen: Nav.current;
     changed community-screen => { root.community-screen-opened(root.community-screen); }
-    preferred-width: 1400px;
-    preferred-height: 864px;
+    width: 1400px;
+    height: 864px;
     background: Theme.chrome;
     default-font-family: Theme.font;
     default-font-size: 14px;

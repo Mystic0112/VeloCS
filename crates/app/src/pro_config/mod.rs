@@ -131,10 +131,12 @@ impl Session {
         let Some(p) = profiles.iter().find(|p| p.ativo) else {
             return;
         };
+        let mut section_origin_changed = false;
         for (i, origin) in p.origins().into_iter().enumerate() {
             let name = origin.unwrap_or("Padrão do jogo");
             if self.origins.row_data(i).is_some_and(|old| old != name) {
                 self.origins.set_row_data(i, name.into());
+                section_origin_changed |= i as i32 == pro.get_category();
             }
         }
         match present {
@@ -152,9 +154,18 @@ impl Session {
             }
             Present::Binds => pro.set_binds(view::model(binds::rows(p))),
             Present::Control(id) => {
-                self.update_row(pro, p, id);
-                if matches!(id, controls::DISPLAY | controls::ASPECT) {
-                    self.update_row(pro, p, controls::RESOLUTION);
+                let local = self.local.borrow();
+                let modes = self.modes.borrow();
+                let editor = self.editor(pro.get_category(), &local, &modes);
+                for (index, row_id) in editor.ids().enumerate() {
+                    if (section_origin_changed
+                        || row_id == id
+                        || (row_id == controls::RESOLUTION
+                            && matches!(id, controls::DISPLAY | controls::ASPECT)))
+                        && let Some(row) = editor.row(p, row_id)
+                    {
+                        self.controls.borrow().set_row_data(index, row);
+                    }
                 }
             }
         }
@@ -182,17 +193,6 @@ impl Session {
         self.controls.replace(model.clone());
         pro.set_controls(ModelRc::from(model));
         pro.set_rows(view::rows(p, pro.get_category()));
-    }
-
-    fn update_row(&self, pro: &Pro, p: &Profile, id: &str) {
-        let local = self.local.borrow();
-        let modes = self.modes.borrow();
-        let editor = self.editor(pro.get_category(), &local, &modes);
-        if let Some((index, _)) = self.control(id)
-            && let Some(row) = editor.row(p, id)
-        {
-            self.controls.borrow().set_row_data(index, row);
-        }
     }
 
     fn control(&self, id: &str) -> Option<(usize, Control)> {

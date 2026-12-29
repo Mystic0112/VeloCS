@@ -12,7 +12,7 @@ struct Scale {
     max: f32,
     step: f32,
     decimals: i32,
-    default: f32,
+    default: Option<f32>,
     accepted_max: f32,
     options: &'static [&'static str],
     mapping: &'static [f32],
@@ -25,7 +25,7 @@ const fn s(min: f32, max: f32, step: f32, decimals: i32, default: f32) -> Scale 
         max,
         step,
         decimals,
-        default,
+        default: Some(default),
         accepted_max: max,
         options: &[],
         mapping: &[],
@@ -35,6 +35,7 @@ const fn s(min: f32, max: f32, step: f32, decimals: i32, default: f32) -> Scale 
 const fn c(options: &'static [&'static str], mapping: &'static [f32]) -> Scale {
     Scale {
         kind: ControlKind::Choice,
+        default: None,
         options,
         mapping,
         ..s(0., (options.len() - 1) as f32, 1., 0, 0.)
@@ -50,7 +51,7 @@ const fn t(default: f32) -> Scale {
 
 const fn telemetry(default: f32) -> Scale {
     Scale {
-        default,
+        default: Some(default),
         ..c(&["Nunca", "Se ruim", "Sempre"], &[])
     }
 }
@@ -63,6 +64,10 @@ const fn sensitivity() -> Scale {
 }
 
 impl Scale {
+    const fn with_default(self, default: Option<f32>) -> Self {
+        Self { default, ..self }
+    }
+
     fn display(self, value: f32) -> Option<f32> {
         if self.mapping.is_empty() {
             Some(value.clamp(self.min, self.accepted_max))
@@ -303,7 +308,7 @@ static VIDEO: &[Field] = &[
         "setting.r_low_latency",
         "NVIDIA Reflex",
         "Vídeo",
-        t(0.),
+        t(0.).with_default(None),
         Raw
     ),
     field!(
@@ -367,7 +372,8 @@ static HUD: &[Field] = &[
                 "Rosa"
             ],
             &[]
-        ),
+        )
+        .with_default(Some(0.)),
         Raw
     ),
     field!(
@@ -616,7 +622,7 @@ static GERAL: &[Field] = &[
         "snd_headphone_eq",
         "Equalizador",
         "Áudio",
-        c(&["Natural", "Nítido", "Suave"], &[]),
+        c(&["Natural", "Nítido", "Suave"], &[]).with_default(Some(0.)),
         Raw
     ),
     field!(
@@ -783,6 +789,15 @@ impl Editor<'_> {
     }
 
     pub fn row(&self, p: &Profile, id: &str) -> Option<Control> {
+        let copied = p
+            .origins()
+            .get(self.section as usize)
+            .copied()
+            .flatten()
+            .is_some_and(|origin| !matches!(origin, "" | "Personalizado"));
+        let control = |id, label, group, scale, stored, shown| {
+            control(id, label, group, scale, stored, shown, copied)
+        };
         let v = p.video.as_ref().map(|c| &c.valores);
         let (label, group, scale, stored, shown) = match (self.section, id) {
             (2, DISPLAY) => {
@@ -835,8 +850,10 @@ impl Editor<'_> {
                 let scale = Scale {
                     kind: ControlKind::Choice,
                     ..s(0., sizes.len().saturating_sub(1) as f32, 1., 0, default)
-                };
-                let mut row = control(id, "Resolução", "", scale, value, value);
+                }
+                .with_default(None);
+                let shown = value.or((!copied).then_some(default));
+                let mut row = control(id, "Resolução", "", scale, value, shown);
                 row.enabled &= !sizes.is_empty();
                 row.set = v.is_some_and(|v| {
                     v.defaultres.is_some()
@@ -875,7 +892,8 @@ impl Editor<'_> {
                     c(
                         &["Desativado", "Pressionar para falar", "Microfone aberto"],
                         &[],
-                    ),
+                    )
+                    .with_default(Some(1.)),
                     p.geral
                         .as_ref()
                         .filter(|c| {
@@ -891,7 +909,8 @@ impl Editor<'_> {
                 let scale = Scale {
                     kind: ControlKind::Text,
                     ..s(0., 0., 0., 0, 0.)
-                };
+                }
+                .with_default(None);
                 let mut row = control(
                     id,
                     "Opções de inicialização",
@@ -991,7 +1010,10 @@ fn control(
     scale: Scale,
     stored: Option<f32>,
     shown: Option<f32>,
+    copied: bool,
 ) -> Control {
+    let shown = shown.or(scale.default);
+    let enabled = shown.is_some() || !copied;
     Control {
         id: id.into(),
         label: label.into(),
@@ -1001,13 +1023,13 @@ fn control(
         maximum: scale.max,
         step: scale.step,
         decimals: scale.decimals,
-        value: shown.unwrap_or(scale.default),
-        text: if shown.is_some() {
+        value: shown.unwrap_or(0.),
+        text: if enabled {
             "".into()
         } else {
             "Não disponível".into()
         },
-        enabled: shown.is_some(),
+        enabled,
         set: stored.is_some(),
         options: if scale.options.is_empty() {
             Default::default()

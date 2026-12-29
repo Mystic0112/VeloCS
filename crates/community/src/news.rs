@@ -148,9 +148,31 @@ pub(crate) fn parse(body: &[u8]) -> Result<Vec<News>, Error> {
 }
 
 fn summarize(blocks: &[Block]) -> String {
-    let mut words = blocks
-        .iter()
-        .flat_map(|block| block.text.split_whitespace());
+    let mut text = String::new();
+    let mut separator = "";
+    for block in blocks {
+        let part = match block.kind {
+            BlockKind::Paragraph => block.text.trim(),
+            BlockKind::Heading | BlockKind::ListItem => {
+                block
+                    .text
+                    .trim()
+                    .trim_end_matches([':', ';', ','])
+                    .trim_end()
+            }
+        };
+        if part.is_empty() {
+            continue;
+        }
+        text.push_str(separator);
+        text.push_str(part);
+        separator = if part.ends_with(['.', '!', '?', '…', ':', ';', ',']) {
+            " "
+        } else {
+            ". "
+        };
+    }
+    let mut words = text.split_whitespace();
     let Some(first) = words.next() else {
         return String::new();
     };
@@ -323,6 +345,18 @@ mod tests {
     use chrono::FixedOffset;
 
     use super::*;
+
+    #[test]
+    fn summary_separates_headings_list_items_and_paragraphs() {
+        let blocks = bbcode(concat!(
+            "[h2]Cache[/h2][list][*]Fixed a pixel gap[*]Updated lighting![/list]",
+            "[p]More fixes[/p][h2]Mirage:[/h2][p]Fixed a collision.[/p][p]Other changes[/p]",
+        ));
+        assert_eq!(
+            summarize(&blocks),
+            "Cache. Fixed a pixel gap. Updated lighting! More fixes. Mirage. Fixed a collision. Other changes"
+        );
+    }
 
     #[test]
     fn steam_bbcode_and_untrusted_content() {

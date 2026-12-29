@@ -95,7 +95,6 @@ fn run(build: &BuildInfo, paths: &AppPaths) -> Result<()> {
     navigate(&ui, &launch);
     community::connect(&ui, paths, runtime.handle());
     ui.show()?;
-    window::disable_resize(ui.window());
     if launch.background {
         ui.window().set_minimized(true);
     } else {
