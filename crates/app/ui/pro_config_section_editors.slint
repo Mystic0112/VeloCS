@@ -65,7 +65,7 @@ component ControlHeader inherits HorizontalLayout {
         text: root.label;
         font-size: 12px;
         font-weight: 500;
-        color: root.enabled ? Theme.text-85 : Theme.text-40;
+        color: Theme.text-85;
         overflow: elide;
         vertical-alignment: center;
         horizontal-stretch: 1;
@@ -74,7 +74,7 @@ component ControlHeader inherits HorizontalLayout {
     if !root.set: Text {
         text: "Padrão do jogo";
         font-size: 11px;
-        color: Theme.text-40;
+        color: Theme.text-45;
         vertical-alignment: center;
     }
 
@@ -170,7 +170,7 @@ component SliderControl inherits VerticalLayout {
                     width: parent.width * root.ratio;
                     height: parent.height;
                     border-radius: 2px;
-                    background: root.ctrl.set ? Theme.accent : Theme.text-40;
+                    background: Theme.accent;
                 }
             }
 
@@ -180,7 +180,7 @@ component SliderControl inherits VerticalLayout {
                 border-radius: 7px;
                 x: (parent.width - 14px) * root.ratio;
                 y: (parent.height - 14px) / 2;
-                background: root.ctrl.set ? #ffffff : #b0b0b5;
+                background: #ffffff;
                 border-width: slider-focus.has-focus ? 2px : 1px;
                 border-color: slider-focus.has-focus ? Theme.accent : #00000055;
             }
@@ -245,7 +245,7 @@ component SliderControl inherits VerticalLayout {
                     single-line: true;
                     font-family: "Consolas";
                     font-size: 12px;
-                    color: root.ctrl.set ? Theme.foreground : Theme.text-40;
+                    color: #ffffff;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                     accessible-label: "Valor de " + root.ctrl.label;
@@ -282,7 +282,7 @@ component ChoiceControl inherits VerticalLayout {
         options: root.ctrl.options;
         current-index: round(root.ctrl.value);
         enabled: root.ctrl.enabled;
-        opacity: !root.ctrl.enabled ? 1.0 : (root.ctrl.set ? 1.0 : 0.65);
+        dim-disabled: false;
         selected(idx) => { Pro.set-control(root.ctrl.id, idx); }
     }
 }
@@ -311,6 +311,7 @@ component ToggleControl inherits VerticalLayout {
             y: (parent.height - self.height) / 2;
             checked: root.ctrl.value != 0;
             enabled: root.ctrl.enabled;
+            dim-disabled: false;
             label: root.ctrl.label;
             toggled(on) => { Pro.set-control(root.ctrl.id, on ? 1 : 0); }
         }
@@ -318,7 +319,7 @@ component ToggleControl inherits VerticalLayout {
         Text {
             text: root.ctrl.value != 0 ? "Ligado" : "Desligado";
             font-size: 12px;
-            color: root.ctrl.set ? Theme.text-85 : Theme.text-40;
+            color: #ffffff;
             vertical-alignment: center;
         }
     }
@@ -372,7 +373,7 @@ component TextControl inherits VerticalLayout {
                 single-line: true;
                 font-family: "Consolas";
                 font-size: 12px;
-                color: root.ctrl.set ? Theme.foreground : Theme.text-40;
+                color: #ffffff;
                 vertical-alignment: center;
                 accessible-label: root.ctrl.label;
                 edited => { Pro.set-control-text(root.ctrl.id, self.text); }
@@ -402,7 +403,7 @@ component ControlCell inherits Rectangle {
     };
 
     height: 62px;
-    opacity: root.ctrl.enabled ? 1.0 : 0.4;
+    opacity: root.ctrl.enabled ? 1.0 : 0.45;
     visible: root.valid;
 
     hover-area := TouchArea {
@@ -518,7 +519,7 @@ component BindRow inherits Rectangle {
             text: root.item.label;
             font-size: 13px;
             font-weight: 500;
-            color: Theme.foreground;
+            color: Theme.text-85;
             vertical-alignment: center;
             horizontal-stretch: 1;
             overflow: elide;
@@ -554,8 +555,8 @@ component BindRow inherits Rectangle {
                 font-size: 12px;
                 font-weight: root.capturing || root.item.key != "" ? 600 : 400;
                 color: root.capturing ? #00ff73
-                    : root.item.key != "" ? Theme.foreground
-                    : Theme.text-40;
+                    : root.item.key != "" ? #ffffff
+                    : Theme.text-45;
                 horizontal-alignment: center;
                 vertical-alignment: center;
                 overflow: elide;
@@ -573,8 +574,6 @@ component BindRow inherits Rectangle {
 }
 
 export component SectionEditors inherits Rectangle {
-    in property <float> transition-progress: 1.0;
-
     property <int> category: Pro.category;
     property <string> profile-name: Pro.name;
     property <bool> revealed: false;
@@ -621,11 +620,9 @@ export component SectionEditors inherits Rectangle {
     }
 
     ed-scroll := ScrollView {
-        y: (1.0 - root.transition-progress) * 10px;
         width: parent.width;
         height: parent.height;
         content-width: self.visible-width;
-        opacity: 0.3 + 0.7 * root.transition-progress;
 
         VerticalLayout {
             padding-top: 8px;

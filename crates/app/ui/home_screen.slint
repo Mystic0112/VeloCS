@@ -1,34 +1,33 @@
 import { Theme } from "theme.slint";
-import { Button, Card } from "components.slint";
+import { Button, Card, Spinner } from "components.slint";
 import { Nav, Screen } from "nav.slint";
 import { Pro } from "pro_config_model.slint";
 import { ProfileAvatar } from "pro_config_shared.slint";
+import {
+    Community, CommunityState, NewsItem, RankingItem,
+} from "community_model.slint";
 
-component ShortcutCard inherits Rectangle {
-    in property <string> title;
-    in property <string> subtitle;
-    in property <image> icon;
-    in property <Screen> screen;
+component HomeNewsRow inherits Rectangle {
+    in property <NewsItem> item;
+    callback clicked();
 
-    height: 156px;
-    border-radius: Theme.radius;
-    border-width: Theme.card-border-width;
+    height: 62px;
+    border-radius: 8px;
+    border-width: 1px;
     border-color: focus.has-focus ? Theme.text-60
         : touch.has-hover ? #2a2a2e
         : Theme.border;
-    background: touch.has-hover ? Theme.card-hover : Theme.card;
+    background: touch.has-hover ? Theme.card-hover : Theme.background;
     clip: true;
-    animate background { duration: 150ms; easing: ease-out; }
-    animate border-color { duration: 150ms; easing: ease-out; }
 
     accessible-role: button;
-    accessible-label: root.title;
-    accessible-action-default => { Nav.current = root.screen; }
+    accessible-label: root.item.title;
+    accessible-action-default => { root.clicked(); }
 
     focus := FocusScope {
         key-pressed(event) => {
             if (event.text == Key.Return || event.text == Key.Space) {
-                Nav.current = root.screen;
+                root.clicked();
                 return accept;
             }
             reject
@@ -37,51 +36,96 @@ component ShortcutCard inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { Nav.current = root.screen; }
+        clicked => { root.clicked(); }
     }
 
     VerticalLayout {
-        padding: 20px;
-        spacing: 12px;
-        alignment: start;
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: 4px;
+        alignment: center;
 
-        Rectangle {
-            width: 40px;
-            height: 40px;
-            border-radius: 10px;
-            background: touch.has-hover ? #13f28722 : #ffffff0c;
-            animate background { duration: 150ms; easing: ease-out; }
-
-            Image {
-                width: 22px;
-                height: 22px;
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                source: root.icon;
-                colorize: touch.has-hover ? Theme.accent : Theme.text-60;
-                animate colorize { duration: 150ms; easing: ease-out; }
-            }
+        Text {
+            text: root.item.title;
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.foreground;
+            overflow: elide;
         }
 
-        VerticalLayout {
-            spacing: 4px;
-            min-width: 0px;
+        Text {
+            text: root.item.date-label;
+            font-size: 11px;
+            color: Theme.text-60;
+            overflow: elide;
+        }
+    }
+}
 
-            Text {
-                text: root.title;
-                font-size: 16px;
-                font-weight: 600;
-                color: Theme.foreground;
-                overflow: elide;
-            }
+component HomeRankingRow inherits Rectangle {
+    in property <RankingItem> item;
+    callback clicked();
 
-            Text {
-                text: root.subtitle;
-                font-size: 12px;
-                color: Theme.text-40;
-                wrap: word-wrap;
-                overflow: elide;
+    height: 48px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.text-60
+        : touch.has-hover ? #2a2a2e
+        : Theme.border;
+    background: touch.has-hover ? Theme.card-hover : Theme.background;
+    clip: true;
+
+    accessible-role: button;
+    accessible-label: "#" + root.item.position + " " + root.item.team + ", " + root.item.points + " pontos";
+    accessible-action-default => { root.clicked(); }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
             }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+
+        Text {
+            text: "#" + root.item.position;
+            width: 34px;
+            font-size: 13px;
+            font-weight: 700;
+            color: root.item.position == 1 ? Theme.accent : Theme.text-85;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.item.team;
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.foreground;
+            overflow: elide;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.item.points + " pts";
+            font-size: 12px;
+            font-weight: 500;
+            color: Theme.text-60;
+            vertical-alignment: center;
         }
     }
 }
@@ -90,6 +134,9 @@ export component HomeScreen inherits VerticalLayout {
     init => {
         if (Pro.profiles.length == 0) {
             Pro.refresh();
+        }
+        if (Community.ranking-state == CommunityState.idle) {
+            Community.open-ranking();
         }
     }
 
@@ -248,32 +295,185 @@ export component HomeScreen inherits VerticalLayout {
         }
     }
 
-    // Linha inferior: três cartões-atalho com larguras iguais.
+    // Linha inferior: Últimas notícias e Valve ranking lado a lado.
     HorizontalLayout {
+        vertical-stretch: 1;
         spacing: 20px;
 
-        ShortcutCard {
-            width: max(0px, (root.width - 40px) / 3);
-            title: "Notícias";
-            subtitle: "Acompanhe as novidades do cenário competitivo.";
-            icon: @image-url("assets/icons/newspaper.svg");
-            screen: Screen.news;
+        // Coluna esquerda: Últimas notícias (4 primeiras).
+        Card {
+            width: max(0px, (root.width - 20px) / 2);
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                padding: 4px;
+                spacing: 12px;
+                vertical-stretch: 1;
+                alignment: start;
+
+                HorizontalLayout {
+                    spacing: 10px;
+
+                    Text {
+                        text: "Últimas notícias";
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: Theme.foreground;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+
+                    Button {
+                        text: "Ver todas";
+                        height: 30px;
+                        clicked => { Nav.current = Screen.news; }
+                    }
+                }
+
+                if Community.news-state == CommunityState.idle || Community.news-state == CommunityState.loading: HorizontalLayout {
+                    padding-top: 8px;
+                    spacing: 10px;
+                    alignment: start;
+
+                    Spinner { y: (parent.height - self.height) / 2; }
+
+                    Text {
+                        text: "Carregando notícias…";
+                        font-size: 13px;
+                        color: Theme.text-60;
+                        vertical-alignment: center;
+                    }
+                }
+
+                if Community.news-state == CommunityState.error: VerticalLayout {
+                    padding-top: 8px;
+                    spacing: 10px;
+                    alignment: start;
+
+                    Text {
+                        text: "Não foi possível carregar as notícias.";
+                        font-size: 13px;
+                        color: #ff9496;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        alignment: start;
+
+                        Button {
+                            text: "Tentar de novo";
+                            height: 32px;
+                            clicked => { Community.refresh-news(); }
+                        }
+                    }
+                }
+
+                if Community.news-state == CommunityState.empty: Text {
+                    text: "Nenhuma notícia encontrada.";
+                    font-size: 13px;
+                    color: Theme.text-60;
+                }
+
+                if Community.news-state == CommunityState.ready: VerticalLayout {
+                    spacing: 8px;
+                    alignment: start;
+
+                    for i in min(4, Community.news.length): HomeNewsRow {
+                        property <NewsItem> data: Community.news[i];
+                        item: self.data;
+                        clicked => {
+                            Community.open-article(self.data.id);
+                            Nav.current = Screen.news;
+                        }
+                    }
+                }
+            }
         }
 
-        ShortcutCard {
-            width: max(0px, (root.width - 40px) / 3);
-            title: "Partidas";
-            subtitle: "Veja agendas e resultados de jogos.";
-            icon: @image-url("assets/icons/medal.svg");
-            screen: Screen.matches;
-        }
+        // Coluna direita: Valve ranking (5 primeiros).
+        Card {
+            width: max(0px, (root.width - 20px) / 2);
+            vertical-stretch: 1;
 
-        ShortcutCard {
-            width: max(0px, (root.width - 40px) / 3);
-            title: "Ranking";
-            subtitle: "Confira a classificação das equipes.";
-            icon: @image-url("assets/icons/podium.svg");
-            screen: Screen.ranking;
+            VerticalLayout {
+                padding: 4px;
+                spacing: 12px;
+                vertical-stretch: 1;
+                alignment: start;
+
+                HorizontalLayout {
+                    spacing: 10px;
+
+                    Text {
+                        text: "Valve ranking";
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: Theme.foreground;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+
+                    Button {
+                        text: "Ver ranking";
+                        height: 30px;
+                        clicked => { Nav.current = Screen.ranking; }
+                    }
+                }
+
+                if Community.ranking-state == CommunityState.idle || Community.ranking-state == CommunityState.loading: HorizontalLayout {
+                    padding-top: 8px;
+                    spacing: 10px;
+                    alignment: start;
+
+                    Spinner { y: (parent.height - self.height) / 2; }
+
+                    Text {
+                        text: "Carregando ranking…";
+                        font-size: 13px;
+                        color: Theme.text-60;
+                        vertical-alignment: center;
+                    }
+                }
+
+                if Community.ranking-state == CommunityState.error: VerticalLayout {
+                    padding-top: 8px;
+                    spacing: 10px;
+                    alignment: start;
+
+                    Text {
+                        text: "Não foi possível carregar o ranking.";
+                        font-size: 13px;
+                        color: #ff9496;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        alignment: start;
+
+                        Button {
+                            text: "Tentar de novo";
+                            height: 32px;
+                            clicked => { Community.refresh-ranking(); }
+                        }
+                    }
+                }
+
+                if Community.ranking-state == CommunityState.empty: Text {
+                    text: "Nenhum time encontrado.";
+                    font-size: 13px;
+                    color: Theme.text-60;
+                }
+
+                if Community.ranking-state == CommunityState.ready: VerticalLayout {
+                    spacing: 8px;
+                    alignment: start;
+
+                    for i in min(5, Community.ranking.length): HomeRankingRow {
+                        item: Community.ranking[i];
+                        clicked => { Nav.current = Screen.ranking; }
+                    }
+                }
+            }
         }
     }
 }

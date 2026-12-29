@@ -280,7 +280,7 @@ component ViewControls inherits HorizontalLayout {
             Text {
                 text: "Predefinição";
                 font-size: 12px;
-                color: Theme.text-60;
+                color: Theme.text-85;
             }
             HorizontalLayout {
                 spacing: 8px;
@@ -318,14 +318,14 @@ component ViewControls inherits HorizontalLayout {
                 Text {
                     text: "Posição";
                     font-size: 12px;
-                    color: Theme.text-60;
+                    color: Theme.text-85;
                     horizontal-stretch: 1;
                 }
                 Text {
                     text: "X " + (round(Pro.values[20] * 10) / 10) + "  Z " + (round(Pro.values[21] * 10) / 10);
                     font-size: 11px;
                     font-family: "Consolas";
-                    color: Theme.text-40;
+                    color: #ffffff;
                 }
             }
             OffsetPad { }
@@ -336,7 +336,6 @@ component ViewControls inherits HorizontalLayout {
 }
 
 export component ProEditors inherits Rectangle {
-    in property <float> transition-progress: 1.0;
     property <int> category: Pro.category;
     property <length> aim-panel-w: 520px;
     property <length> vm-panel-w: 460px;
@@ -361,14 +360,13 @@ export component ProEditors inherits Rectangle {
     panel := Rectangle {
         property <length> box-w: min(root.panel-w, max(320px, parent.width - 24px));
         x: 12px;
-        y: 12px + (1.0 - root.transition-progress) * 10px;
+        y: 12px;
         width: self.box-w;
         height: min(max(120px, parent.height - 24px), tools-content.preferred-height + 50px);
         background: #19191bf7;
         border-radius: Theme.radius;
         border-width: 1px;
         border-color: #ffffff14;
-        opacity: 0.3 + 0.7 * root.transition-progress;
         clip: true;
 
         VerticalLayout {

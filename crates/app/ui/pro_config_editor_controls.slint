@@ -6,6 +6,7 @@ component StepButton inherits Rectangle {
     in property <string> label;
     in property <string> symbol;
     in property <bool> enabled: true;
+    in property <bool> dim-disabled: true;
     callback clicked();
 
     width: 24px;
@@ -16,7 +17,7 @@ component StepButton inherits Rectangle {
         : root.enabled && touch.has-hover ? Theme.low-contrast
         : Theme.border;
     background: root.enabled && touch.has-hover ? Theme.card-hover : Theme.background;
-    opacity: root.enabled ? 1.0 : 0.4;
+    opacity: (!root.enabled && root.dim-disabled) ? 0.45 : 1.0;
 
     accessible-role: button;
     accessible-label: root.label;
@@ -57,6 +58,7 @@ component ThinSlider inherits Rectangle {
     in property <float> step: 1;
     in property <float> value: 0;
     in property <bool> enabled: true;
+    in property <bool> dim-disabled: true;
     callback changed(float);
 
     property <float> span: max(0.0001, root.maximum - root.minimum);
@@ -74,7 +76,7 @@ component ThinSlider inherits Rectangle {
     height: 24px;
     min-width: 56px;
     horizontal-stretch: 1;
-    opacity: root.enabled ? 1.0 : 0.4;
+    opacity: (!root.enabled && root.dim-disabled) ? 0.45 : 1.0;
 
     accessible-role: slider;
     accessible-label: root.label;
@@ -99,7 +101,7 @@ component ThinSlider inherits Rectangle {
             width: parent.width * root.ratio;
             height: parent.height;
             border-radius: 1.5px;
-            background: root.enabled ? Theme.foreground : Theme.low-contrast;
+            background: Theme.foreground;
         }
     }
 
@@ -181,10 +183,11 @@ export component NumberField inherits VerticalLayout {
     }
 
     spacing: 4px;
+    opacity: root.enabled ? 1.0 : 0.45;
 
     Text {
         text: root.label;
-        color: root.enabled ? Theme.low-contrast : #ffffff4d;
+        color: Theme.text-85;
         font-size: 12px;
         overflow: elide;
     }
@@ -200,6 +203,7 @@ export component NumberField inherits VerticalLayout {
             step: root.step;
             value: root.number;
             enabled: root.enabled;
+            dim-disabled: false;
             changed(n) => { root.set-number(n); }
         }
 
@@ -207,6 +211,7 @@ export component NumberField inherits VerticalLayout {
             label: "Diminuir " + root.label;
             symbol: "−";
             enabled: root.enabled && root.number > root.minimum;
+            dim-disabled: root.enabled;
             clicked => { root.set-number(root.number - root.step); }
         }
 
@@ -228,7 +233,6 @@ export component NumberField inherits VerticalLayout {
                 border-width: 1px;
                 border-color: input.has-focus ? Theme.foreground : Theme.border;
                 background: Theme.background;
-                opacity: root.enabled ? 1.0 : 0.4;
 
                 input := TextInput {
                     x: 3px;
@@ -239,7 +243,7 @@ export component NumberField inherits VerticalLayout {
                     single-line: true;
                     font-family: "Consolas";
                     font-size: 12px;
-                    color: Theme.foreground;
+                    color: #ffffff;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                     accessible-label: "Valor de " + root.label;
@@ -257,6 +261,7 @@ export component NumberField inherits VerticalLayout {
             label: "Aumentar " + root.label;
             symbol: "+";
             enabled: root.enabled && root.number < root.maximum;
+            dim-disabled: root.enabled;
             clicked => { root.set-number(root.number + root.step); }
         }
     }
@@ -270,10 +275,11 @@ export component Choice inherits VerticalLayout {
     property <int> index: Pro.values[root.field];
     changed index => { choices.current-index = root.index; }
     spacing: 4px;
+    opacity: root.enabled ? 1.0 : 0.45;
 
     Text {
         text: root.label;
-        color: root.enabled ? Theme.low-contrast : #ffffff4d;
+        color: Theme.text-85;
         font-size: 12px;
         overflow: elide;
     }
@@ -307,7 +313,7 @@ export component Toggle inherits Rectangle {
     border-radius: 6px;
     border-width: focus.has-focus ? 1px : 0px;
     border-color: Theme.low-contrast;
-    opacity: root.enabled ? 1.0 : 0.4;
+    opacity: root.enabled ? 1.0 : 0.45;
 
     accessible-role: checkbox;
     accessible-label: root.text;
@@ -361,7 +367,7 @@ export component Toggle inherits Rectangle {
         Text {
             text: root.text;
             font-size: 12px;
-            color: touch.has-hover && root.enabled ? Theme.foreground : Theme.low-contrast;
+            color: touch.has-hover && root.enabled ? #ffffff : Theme.text-85;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -374,6 +380,7 @@ component SwatchDot inherits Rectangle {
     in property <bool> rainbow;
     in property <bool> selected;
     in property <bool> enabled: true;
+    in property <bool> dim-disabled: true;
     callback clicked();
 
     width: 21px;
@@ -381,7 +388,7 @@ component SwatchDot inherits Rectangle {
     border-radius: 10.5px;
     border-width: root.selected || focus.has-focus ? 2px : 0px;
     border-color: Theme.foreground;
-    opacity: root.enabled ? 1.0 : 0.35;
+    opacity: (!root.enabled && root.dim-disabled) ? 0.45 : 1.0;
 
     accessible-role: button;
     accessible-label: root.label;
@@ -450,10 +457,11 @@ export component ColorPicker inherits VerticalLayout {
     }
 
     spacing: 4px;
+    opacity: root.enabled ? 1.0 : 0.45;
 
     Text {
         text: root.label;
-        color: root.enabled ? Theme.low-contrast : #ffffff4d;
+        color: Theme.text-85;
         font-size: 12px;
     }
 
@@ -465,6 +473,7 @@ export component ColorPicker inherits VerticalLayout {
             label: root.label + ": Preto";
             tint: #000000;
             enabled: root.enabled;
+            dim-disabled: false;
             selected: root.r == 0 && root.g == 0 && root.b == 0;
             clicked => { root.pick(0, 0, 0); }
         }
@@ -472,6 +481,7 @@ export component ColorPicker inherits VerticalLayout {
             label: root.label + ": Branco";
             tint: #ffffff;
             enabled: root.enabled;
+            dim-disabled: false;
             selected: root.r == 255 && root.g == 255 && root.b == 255;
             clicked => { root.pick(255, 255, 255); }
         }
@@ -487,6 +497,7 @@ export component ColorPicker inherits VerticalLayout {
             label: root.label + ": " + item.name;
             tint: rgb(item.r, item.g, item.b);
             enabled: root.enabled;
+            dim-disabled: false;
             selected: root.r == item.r && root.g == item.g && root.b == item.b;
             clicked => { root.pick(item.r, item.g, item.b); }
         }
@@ -495,6 +506,7 @@ export component ColorPicker inherits VerticalLayout {
             label: root.label + ": Personalizada (RGB)";
             rainbow: true;
             enabled: root.enabled;
+            dim-disabled: false;
             selected: !root.is-preset || root.custom-open;
             clicked => { root.custom-open = !root.custom-open; }
         }
@@ -614,7 +626,7 @@ export component HandToggle inherits VerticalLayout {
     Text {
         text: "Mão da arma";
         font-size: 12px;
-        color: Theme.low-contrast;
+        color: Theme.text-85;
     }
 
     HorizontalLayout {
@@ -659,7 +671,7 @@ export component HandToggle inherits VerticalLayout {
                 text: item;
                 font-size: 12px;
                 font-weight: parent.active ? 600 : 400;
-                color: parent.active ? Theme.foreground : Theme.low-contrast;
+                color: parent.active ? #ffffff : Theme.text-85;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }

@@ -79,6 +79,7 @@ export component Button inherits Rectangle {
 export component Switch inherits Rectangle {
     in property <bool> checked;
     in property <bool> enabled: true;
+    in property <bool> dim-disabled: true;
     in property <string> label;
     callback toggled(bool);
 
@@ -96,7 +97,7 @@ export component Switch inherits Rectangle {
         : root.checked ? Theme.on
         : #ffffff20;
     background: root.checked ? Theme.on : #2c2c30;
-    opacity: root.enabled ? 1.0 : 0.45;
+    opacity: (!root.enabled && root.dim-disabled) ? 0.45 : 1.0;
     animate background { duration: 180ms; easing: ease-out; }
     animate border-color { duration: 180ms; easing: ease-out; }
 
@@ -308,6 +309,7 @@ export component Selector inherits Rectangle {
     in property <[string]> options;
     in property <int> current-index: 0;
     in property <bool> enabled: true;
+    in property <bool> dim-disabled: true;
     in property <string> label;
     callback selected(int);
 
@@ -317,7 +319,7 @@ export component Selector inherits Rectangle {
     }
 
     height: 34px;
-    opacity: root.enabled ? 1.0 : 0.45;
+    opacity: (!root.enabled && root.dim-disabled) ? 0.45 : 1.0;
 
     combo := ComboBox {
         width: parent.width;

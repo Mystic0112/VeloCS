@@ -122,24 +122,6 @@ component FloatingBar inherits Rectangle {
 component EditorPage inherits VerticalLayout {
     callback back();
 
-    property <int> current-cat: Pro.category;
-    property <float> cat-progress: 1.0;
-    animate cat-progress { duration: 200ms; easing: ease-out; }
-
-    cat-timer := Timer {
-        interval: 16ms;
-        running: false;
-        triggered => {
-            self.running = false;
-            root.cat-progress = 1.0;
-        }
-    }
-
-    changed current-cat => {
-        self.cat-progress = 0.0;
-        cat-timer.restart();
-    }
-
     spacing: 12px;
 
     FloatingBar {
@@ -148,17 +130,18 @@ component EditorPage inherits VerticalLayout {
 
     Rectangle {
         vertical-stretch: 1;
+        background: Theme.background;
         clip: true;
 
-        if Pro.category < 2: ProEditors {
+        ProEditors {
+            visible: Pro.category < 2;
             width: parent.width;
             height: parent.height;
-            transition-progress: root.cat-progress;
         }
-        if Pro.category >= 2: SectionEditors {
+        SectionEditors {
+            visible: Pro.category >= 2;
             width: parent.width;
             height: parent.height;
-            transition-progress: root.cat-progress;
         }
     }
 }
@@ -210,6 +193,7 @@ component Pages inherits Rectangle {
         root.on-editor = editor;
         root.wheel-accum = 0px;
         root.locked = true;
+        lock-timer.running = true;
         lock-timer.restart();
     }
 

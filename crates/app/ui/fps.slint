@@ -204,33 +204,31 @@ export component FpsScreen inherits Rectangle {
             spacing: 20px;
             alignment: start;
 
-            // Cabeçalho com título e seletor de perfil.
-            HorizontalLayout {
-                spacing: 16px;
+            // Título da tela.
+            Text {
+                text: "FPS+";
+                font-size: 24px;
+                font-weight: 600;
+                color: Theme.foreground;
+            }
+
+            // Seção Perfil.
+            VerticalLayout {
+                spacing: 8px;
+                alignment: start;
 
                 Text {
-                    text: "FPS+";
-                    font-size: 24px;
+                    text: "Perfil";
+                    font-size: 14px;
                     font-weight: 600;
                     color: Theme.foreground;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
                 }
 
                 HorizontalLayout {
-                    spacing: 10px;
-                    alignment: end;
-
-                    Text {
-                        text: "Perfil";
-                        font-size: 13px;
-                        font-weight: 500;
-                        color: Theme.text-60;
-                        vertical-alignment: center;
-                    }
+                    alignment: start;
 
                     Selector {
-                        width: 176px;
+                        width: 144px;
                         label: "Perfil do FPS+";
                         options: ["Equilibrado", "Performance", "Competitivo"];
                         current-index: root.preset-index;

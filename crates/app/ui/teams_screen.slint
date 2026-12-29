@@ -45,18 +45,18 @@ component TeamCard inherits Rectangle {
         HorizontalLayout {
             spacing: 10px;
 
-            // Monograma com as iniciais do time no lugar do logo.
+            // Monograma circular com a primeira letra do time.
             Rectangle {
                 width: 34px;
                 height: 34px;
-                border-radius: 8px;
+                border-radius: 17px;
                 background: #232328;
                 border-width: 1px;
                 border-color: #ffffff18;
                 clip: true;
 
                 Rectangle {
-                    width: 18px;
+                    width: 9px;
                     height: 20px;
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
@@ -65,16 +65,14 @@ component TeamCard inherits Rectangle {
                     Text {
                         x: 0px;
                         y: 0px;
-                        width: parent.width;
                         height: parent.height;
                         text: root.item.team.to-uppercase();
                         font-family: "Consolas";
-                        font-size: 13px;
+                        font-size: 16px;
                         font-weight: 700;
                         color: Theme.foreground;
-                        horizontal-alignment: root.item.team.character-count <= 2 ? center : left;
+                        horizontal-alignment: left;
                         vertical-alignment: center;
-                        overflow: clip;
                     }
                 }
             }
@@ -218,7 +216,7 @@ export component TeamsScreen inherits VerticalLayout {
 
             VerticalLayout {
                 spacing: 10px;
-                padding-bottom: 10px;
+                padding-bottom: 24px;
                 alignment: start;
 
                 for row in ceil(Community.teams.length / 4): HorizontalLayout {
